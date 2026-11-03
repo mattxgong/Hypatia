@@ -434,6 +434,9 @@ class QuizQuestionRead(BaseModel):
     points: int
     page_paths: list[str]
     stale: bool
+    # Only with ?include_answers=true: a phone grades quizzes taken offline.
+    answer: dict[str, Any] | None = None
+    explanation: str | None = None
 
 
 class QuizSummaryRead(BaseModel):
@@ -458,6 +461,12 @@ class QuizRead(QuizSummaryRead):
 
 class QuizAttemptCreate(BaseModel):
     answers: dict[uuid.UUID, dict[str, Any]] = Field(default_factory=dict, max_length=500)
+    # For attempts taken offline: when it was submitted (clamped like a review's
+    # reviewed_at), and an ID that makes a replay save it only once.
+    submitted_at: datetime | None = None
+    client_attempt_id: str | None = Field(
+        default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$"
+    )
 
 
 class QuestionResultRead(BaseModel):

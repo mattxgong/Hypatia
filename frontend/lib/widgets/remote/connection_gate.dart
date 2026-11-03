@@ -5,16 +5,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/connection_provider.dart';
 import '../../providers/foreground_provider.dart';
+import '../../providers/study_sync_provider.dart';
+import '../../services/offline_store.dart';
 import '../../services/websocket_service.dart';
 import 'pairing_screen.dart';
+
+/// Whether this phone kept enough to open offline: it has fetched the class
+/// list from its desktop before.
+final offlineReadyProvider = FutureProvider<bool>((ref) async {
+  final saved = await ref
+      .watch(offlineStoreProvider)
+      .read(offlineCacheKey(Uri(path: '/api/classes')));
+  return saved != null;
+});
 
 /// On a phone: shows [child] (the app) once the paired desktop answers, and
 /// the pairing or connection screens until then. After the first connection
 /// the app stays on screen if the desktop drops off, under a banner, so
-/// nothing open is lost.
+/// nothing open is lost. With no desktop in reach but material kept from
+/// before, the app opens anyway, for studying offline.
 ///
 /// Also follows the app's lifecycle: polling pauses in the background, and
-/// coming back re-checks the route and reopens the chat socket at once.
+/// coming back re-checks the route and reopens the chat socket at once. Each
+/// time the desktop is reached, queued reviews and attempts are sent and the
+/// study material kept for offline use is refreshed.
 class ConnectionGate extends ConsumerStatefulWidget {
   const ConnectionGate({super.key, required this.child});
 
@@ -26,6 +40,9 @@ class ConnectionGate extends ConsumerStatefulWidget {
 
 class _ConnectionGateState extends ConsumerState<ConnectionGate> {
   late final AppLifecycleListener _lifecycle;
+
+  /// The app is on screen; it stays until the phone needs pairing again.
+  bool _appShown = false;
 
   @override
   void initState() {
@@ -51,12 +68,22 @@ class _ConnectionGateState extends ConsumerState<ConnectionGate> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(connectionProvider, (previous, next) {
+      if (next.status == ConnectionStatus.connected &&
+          previous?.status != ConnectionStatus.connected) {
+        unawaited(ref.read(studySyncProvider.notifier).sync());
+      }
+    });
     final connection = ref.watch(connectionProvider);
     final status = connection.status;
     final blocked =
         status == ConnectionStatus.unpaired ||
         status == ConnectionStatus.unauthorized;
-    if (connection.hasConnected && !blocked) {
+    final offline =
+        status == ConnectionStatus.desktopUnreachable &&
+        (ref.watch(offlineReadyProvider).valueOrNull ?? false);
+    _appShown = !blocked && (_appShown || connection.hasConnected || offline);
+    if (_appShown) {
       return Column(
         children: [
           _OfflineBanner(connection: connection),
@@ -96,6 +123,10 @@ class _OfflineBanner extends ConsumerWidget {
     }
     final theme = Theme.of(context);
     final retrying = connection.status == ConnectionStatus.connecting;
+    final queued = ref.watch(studySyncProvider).length;
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onErrorContainer,
+    );
     return Semantics(
       liveRegion: true,
       child: Material(
@@ -113,13 +144,26 @@ class _OfflineBanner extends ConsumerWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    retrying
-                        ? 'Reconnecting to your computer…'
-                        : "Can't reach your computer. Retrying.",
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onErrorContainer,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        retrying
+                            ? 'Reconnecting to your computer…'
+                            : "Can't reach your computer. Retrying.",
+                        style: style,
+                      ),
+                      if (queued > 0)
+                        Text(
+                          queued == 1
+                              ? '1 study result is saved here until then.'
+                              : '$queued study results are saved here until '
+                                    'then.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onErrorContainer,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 TextButton(

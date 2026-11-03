@@ -158,8 +158,10 @@ class _FakeApi extends ApiClient {
     String classId,
     String deckId,
     String cardId,
-    ReviewRating rating,
-  ) async {
+    ReviewRating rating, {
+    String? clientReviewId,
+    DateTime? reviewedAt,
+  }) async {
     reviews.add((cardId, rating));
     return due.firstWhere((c) => c.id == cardId);
   }
@@ -172,8 +174,10 @@ class _FakeApi extends ApiClient {
   Future<QuizAttempt> submitQuizAttempt(
     String classId,
     String quizId,
-    Map<String, Map<String, dynamic>> answers,
-  ) async {
+    Map<String, Map<String, dynamic>> answers, {
+    String? clientAttemptId,
+    DateTime? submittedAt,
+  }) async {
     submitted.add(answers);
     return QuizAttempt.fromJson({
       'id': 'a1',
@@ -1024,8 +1028,10 @@ class _ShortAnswerApi extends _FakeApi {
   Future<QuizAttempt> submitQuizAttempt(
     String classId,
     String quizId,
-    Map<String, Map<String, dynamic>> answers,
-  ) async {
+    Map<String, Map<String, dynamic>> answers, {
+    String? clientAttemptId,
+    DateTime? submittedAt,
+  }) async {
     submitted.add(answers);
     return _shortAttempt();
   }

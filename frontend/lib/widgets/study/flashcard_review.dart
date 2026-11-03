@@ -8,6 +8,7 @@ import '../../config/theme.dart';
 import '../../models/study.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/study_provider.dart';
+import '../../providers/study_sync_provider.dart';
 import '../../services/api_client.dart';
 import '../../utils/window_size.dart';
 import '../common/error_card.dart';
@@ -77,8 +78,8 @@ class _FlashcardReviewState extends ConsumerState<FlashcardReview> {
     });
     try {
       final cards = await ref
-          .read(apiClientProvider)
-          .listDueCards(classId, widget.deckId, limit: _sessionSize);
+          .read(studySyncProvider.notifier)
+          .dueCards(classId, widget.deckId, limit: _sessionSize);
       if (!mounted) return;
       setState(() {
         _queue = [...cards]; // reordered as cards are rated
@@ -129,26 +130,26 @@ class _FlashcardReviewState extends ConsumerState<FlashcardReview> {
     await saving;
   }
 
-  Future<Flashcard?> _saveRating(
+  /// Whether the rating stands: sent, or kept on the phone to send later.
+  Future<bool> _saveRating(
     String classId,
     Flashcard card,
     ReviewRating rating,
   ) async {
-    try {
-      final updated = await ref
-          .read(apiClientProvider)
-          .reviewCard(classId, widget.deckId, card.id, rating);
+    final refused = await ref
+        .read(studySyncProvider.notifier)
+        .review(classId, widget.deckId, card.id, rating);
+    if (refused == null) {
       _afterChange();
-      return updated;
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() => _putBack(card, rating));
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save review: ${e.detail}')),
-        );
-      }
-      return null;
+      return true;
     }
+    if (mounted) {
+      setState(() => _putBack(card, rating));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save review: $refused')),
+      );
+    }
+    return false;
   }
 
   void _putBack(Flashcard card, ReviewRating rating) {
@@ -164,13 +165,13 @@ class _FlashcardReviewState extends ConsumerState<FlashcardReview> {
     String classId,
     Flashcard card,
     ReviewRating rating,
-    Future<Flashcard?> saving,
+    Future<bool> saving,
   ) async {
-    if (await saving == null || !mounted) return; // the save failed already
+    if (!await saving || !mounted) return; // the save failed already
     setState(() => _putBack(card, rating));
     try {
       await ref
-          .read(apiClientProvider)
+          .read(studySyncProvider.notifier)
           .undoReview(classId, widget.deckId, card.id);
       _afterChange();
     } on ApiException catch (e) {
@@ -199,6 +200,7 @@ class _FlashcardReviewState extends ConsumerState<FlashcardReview> {
         ? null
         : ref.watch(deckListProvider(classId)).valueOrNull;
     final deck = decks?.where((d) => d.id == widget.deckId).firstOrNull;
+    final dueNow = deck == null ? 0 : ref.watch(studySyncProvider).dueNow(deck);
     final ratings = <ReviewRating, int>{};
     for (final (_, rating) in _session) {
       ratings[rating] = (ratings[rating] ?? 0) + 1;
@@ -213,10 +215,10 @@ class _FlashcardReviewState extends ConsumerState<FlashcardReview> {
                 .where((r) => r.$2 == ReviewRating.again)
                 .map((r) => r.$1.pagePaths),
           ),
-          dueNow: deck?.dueCount ?? 0,
+          dueNow: dueNow,
           nextDue: deck?.nextDueAt,
           actions: [
-            if ((deck?.dueCount ?? 0) > 0)
+            if (dueNow > 0)
               FilledButton(
                 onPressed: _loadDue,
                 child: const Text('Keep studying'),
@@ -325,6 +327,15 @@ class _FlashcardReviewState extends ConsumerState<FlashcardReview> {
                 style: theme.textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),
+              if (ref.watch(studyOfflineProvider))
+                Text(
+                  'Offline: ratings are kept on this phone and sent to your '
+                  "computer when it's back.",
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.tertiary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
               const SizedBox(height: 12),
               if (card.stale)
                 _StaleCardBanner(
@@ -475,7 +486,8 @@ class _DeckHeader extends ConsumerWidget {
                     ),
                     if (deck != null)
                       Text(
-                        '${deck.dueCount} due · ${deck.cardCount} cards'
+                        '${ref.watch(studySyncProvider).dueNow(deck)} due · '
+                        '${deck.cardCount} cards'
                         '${deck.staleCount > 0 ? ' · ${deck.staleCount} out of date' : ''}',
                         style: theme.textTheme.bodySmall,
                       ),

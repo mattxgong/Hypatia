@@ -114,6 +114,10 @@ class ConnectionNotifier extends Notifier<RemoteConnection> {
       return;
     }
     ref.read(certificatePinProvider)(desktop.certSha256);
+    // An app opened offline still asks the desktop (and falls back to what it
+    // kept), not this phone's own loopback.
+    ref.read(backendApiTokenProvider.notifier).state = desktop.token;
+    ref.read(backendBaseUrlProvider.notifier).state = desktop.urlsToTry.first;
     state = RemoteConnection(ConnectionStatus.connecting, desktop: desktop);
     await probe();
   }

@@ -12,6 +12,7 @@ import '../models/task_status.dart';
 import '../models/wiki_page.dart';
 import '../models/hypatia_class.dart';
 import '../providers/connection_provider.dart';
+import 'offline_store.dart';
 
 final backendBaseUrlProvider = StateProvider<String>(
   (ref) => 'http://127.0.0.1:8000',
@@ -35,6 +36,7 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     apiToken: apiToken,
     onUnauthorized: connection.reportUnauthorized,
     onUnreachable: connection.reportUnreachable,
+    offlineCache: ref.watch(offlineStoreProvider),
   );
 });
 
@@ -51,6 +53,9 @@ class ApiException implements Exception {
   final int? statusCode;
   final String? userAction;
 
+  /// No answer at all: the backend is out of reach, not refusing.
+  bool get unreachable => statusCode == null;
+
   @override
   String toString() => 'ApiException($statusCode): $detail';
 }
@@ -61,6 +66,7 @@ class ApiClient {
     String? apiToken,
     void Function()? onUnauthorized,
     void Function()? onUnreachable,
+    OfflineStore? offlineCache,
   }) : authHeaders = Map.unmodifiable({
          if (apiToken != null && apiToken.isNotEmpty)
            'Authorization': 'Bearer $apiToken',
@@ -88,6 +94,46 @@ class ApiClient {
         ),
       );
     }
+    if (offlineCache != null) _cacheForOffline(offlineCache);
+  }
+
+  /// Keeps the last answer to each study and wiki read, and gives it back
+  /// when the backend can't be reached.
+  void _cacheForOffline(OfflineStore cache) {
+    bool cacheable(RequestOptions options) =>
+        options.method == 'GET' && isOfflineCacheable(options.uri.path);
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onResponse: (response, handler) async {
+          final data = response.data;
+          if (cacheable(response.requestOptions) &&
+              (data is Map || data is List)) {
+            await cache.write(
+              offlineCacheKey(response.requestOptions.uri),
+              data,
+            );
+          }
+          handler.next(response);
+        },
+        onError: (e, handler) async {
+          if (e.response == null && cacheable(e.requestOptions)) {
+            final saved = await cache.read(
+              offlineCacheKey(e.requestOptions.uri),
+            );
+            if (saved != null) {
+              return handler.resolve(
+                Response(
+                  requestOptions: e.requestOptions,
+                  data: saved,
+                  statusCode: 200,
+                ),
+              );
+            }
+          }
+          handler.next(e);
+        },
+      ),
+    );
   }
 
   /// Headers for loaders that fetch backend URLs themselves (WebSocket,
@@ -646,12 +692,18 @@ class ApiClient {
     String classId,
     String deckId,
     String cardId,
-    ReviewRating rating,
-  ) async {
+    ReviewRating rating, {
+    String? clientReviewId,
+    DateTime? reviewedAt,
+  }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/classes/$classId/decks/$deckId/cards/$cardId/review',
-        data: {'rating': rating.name},
+        data: {
+          'rating': rating.name,
+          'client_review_id': ?clientReviewId,
+          'reviewed_at': ?reviewedAt?.toUtc().toIso8601String(),
+        },
       );
       return Flashcard.fromJson(response.data!);
     } on DioException catch (e) {
@@ -733,10 +785,17 @@ class ApiClient {
     }
   }
 
-  Future<Quiz> getQuiz(String classId, String quizId) async {
+  /// With [includeAnswers], each question carries its answer key, for
+  /// grading on the phone while the desktop is out of reach.
+  Future<Quiz> getQuiz(
+    String classId,
+    String quizId, {
+    bool includeAnswers = false,
+  }) async {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '/api/classes/$classId/quizzes/$quizId',
+        queryParameters: includeAnswers ? {'include_answers': true} : null,
       );
       return Quiz.fromJson(response.data!);
     } on DioException catch (e) {
@@ -755,12 +814,18 @@ class ApiClient {
   Future<QuizAttempt> submitQuizAttempt(
     String classId,
     String quizId,
-    Map<String, Map<String, dynamic>> answers,
-  ) async {
+    Map<String, Map<String, dynamic>> answers, {
+    String? clientAttemptId,
+    DateTime? submittedAt,
+  }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/classes/$classId/quizzes/$quizId/attempts',
-        data: {'answers': answers},
+        data: {
+          'answers': answers,
+          'client_attempt_id': ?clientAttemptId,
+          'submitted_at': ?submittedAt?.toUtc().toIso8601String(),
+        },
         // Short answers are graded by the LLM before the response returns.
         options: Options(receiveTimeout: const Duration(seconds: 150)),
       );

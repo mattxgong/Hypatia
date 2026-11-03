@@ -371,11 +371,16 @@ class QuizQuestion(Base):
 
 class QuizAttempt(Base):
     __tablename__ = "quiz_attempts"
+    __table_args__ = (
+        UniqueConstraint("quiz_id", "client_attempt_id", name="uq_quiz_attempts_client_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     quiz_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("quizzes.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    # Set by a phone that took the quiz offline, so replaying it saves it once.
+    client_attempt_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     answers_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     grading_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     score: Mapped[float] = mapped_column(Float, nullable=False)

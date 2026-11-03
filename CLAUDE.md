@@ -90,7 +90,10 @@ frontend/            Flutter application
     models/            Data models (task_status.dart, etc.)
     providers/         Riverpod state providers (settings, search, tasks, etc.; layout_provider:
                        pane widths, collapsed panes, collapsed-sidebar sections;
-                       connection_provider: a phone's link to its paired desktop)
+                       connection_provider: a phone's link to its paired desktop;
+                       study_sync_provider: queue of card ratings and quiz attempts,
+                       sent in order with client IDs, kept on a phone while offline,
+                       and due cards worked out offline)
     screens/           Full-screen views (home_screen, class_settings_screen)
       home/            Home screen layouts by window size class: compact (phones, bottom
                        nav), medium (rail + 2 panes), expanded (3 panes); home_panes.dart
@@ -103,6 +106,10 @@ frontend/            Flutter application
                               remote access is on
       connection_store.dart   Phone side: pairing kept in flutter_secure_storage, and the
                               pinned-certificate HttpOverrides for the desktop's cert
+      offline_store.dart      Phone side: JSON files for study/wiki reads (ApiClient caches
+                              them and answers from them when the desktop is unreachable)
+                              and the study queue
+      quiz_grading.dart       Grades quizzes on the phone offline, following grading.py
     utils/
       platform.dart      isDesktop
       window_size.dart   WindowSizeClass (compact < 600 <= medium < 840 <= expanded), from the window
@@ -221,7 +228,8 @@ cd backend
 - Study tables (Phase 9, DB-only, included in backups): `decks` →
   `flashcards` (SM-2 state: `ease`, `interval_days`, `repetitions`, `lapses`,
   `due_at`) → `flashcard_reviews` (one row per rating; `client_review_id`
-  makes offline replays idempotent, `previous_state` backs Undo), and `quizzes` → `quiz_questions` / `quiz_attempts`. Cards and
+  makes offline replays idempotent, `previous_state` backs Undo), and `quizzes` → `quiz_questions` / `quiz_attempts`
+  (`client_attempt_id` does the same for attempts taken offline). Cards and
   questions store `page_hashes` (`{page_path: body hash}`); a mismatch with
   the current page body marks them out of date (computed on read, frontmatter
   ignored).

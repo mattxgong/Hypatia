@@ -1215,8 +1215,18 @@ paths:
       - $ref: "#/components/parameters/ClassId"
       - $ref: "#/components/parameters/QuizId"
     get:
-      summary: Get a quiz without its answers
+      summary: Get a quiz, without its answers unless asked
       operationId: getQuiz
+      parameters:
+        - name: include_answers
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: >-
+            Adds each question's answer key and explanation, for a phone to grade
+            attempts while the desktop is out of reach.
       responses:
         "200":
           description: Quiz
@@ -1267,9 +1277,25 @@ paths:
                     the right column for each left item), {"text": str} (fill,
                     short). Short answers are graded by the LLM when the quiz's
                     ai_grading setting is on; otherwise, or if the LLM fails,
-                    they come back as needs_self_review.
+                    they come back as needs_self_review. A short answer may
+                    instead carry {"self_grade": bool}, the student's own
+                    verdict, which is used as is.
                   additionalProperties:
                     type: object
+                submitted_at:
+                  type: string
+                  format: date-time
+                  description: >-
+                    For an attempt taken offline: when it was submitted, saved as
+                    its created_at. A future time counts as now; one older than
+                    30 days as 30 days ago.
+                client_attempt_id:
+                  type: string
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9_.:-]+$"
+                  description: >-
+                    Makes a replayed attempt save once: a second submit with the
+                    same ID returns the attempt saved the first time.
       responses:
         "201":
           description: Graded attempt
@@ -2446,6 +2472,17 @@ components:
             type: string
         stale:
           type: boolean
+        answer:
+          type: object
+          nullable: true
+          description: >-
+            Only with include_answers: {"choice": int} (mcq), {"value": bool}
+            (tf), {"pairs": [int]} (matching), {"accepted": [str]} (fill),
+            {"reference": str, "rubric": ...} (short).
+        explanation:
+          type: string
+          nullable: true
+          description: Only with include_answers.
       required: [id, position, question_type, prompt, points, stale]
 
     QuizSummaryRead:

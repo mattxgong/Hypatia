@@ -160,7 +160,9 @@ async def _quiz_summary(
     return summary, questions, current
 
 
-async def _quiz_read(session: AsyncSession, class_id: uuid.UUID, quiz: Quiz) -> QuizRead:
+async def _quiz_read(
+    session: AsyncSession, class_id: uuid.UUID, quiz: Quiz, *, include_answers: bool = False
+) -> QuizRead:
     summary, questions, current = await _quiz_summary(session, class_id, quiz)
     return QuizRead(
         **summary.model_dump(),
@@ -174,6 +176,8 @@ async def _quiz_read(session: AsyncSession, class_id: uuid.UUID, quiz: Quiz) -> 
                 points=q.points,
                 page_paths=list(q.page_hashes or {}),
                 stale=service.is_stale(q.page_hashes, current),
+                answer=q.answer_json if include_answers else None,
+                explanation=q.explanation if include_answers else None,
             )
             for q in questions
         ],
@@ -561,10 +565,15 @@ async def generate_quiz(
 
 @router.get("/quizzes/{quiz_id}", response_model=QuizRead)
 async def get_quiz(
-    class_id: uuid.UUID, quiz_id: uuid.UUID, session: AsyncSession = Depends(get_session)
+    class_id: uuid.UUID,
+    quiz_id: uuid.UUID,
+    include_answers: bool = Query(False),
+    session: AsyncSession = Depends(get_session),
 ) -> QuizRead:
+    """With ``include_answers``, each question carries its answer key and
+    explanation, for a phone to grade attempts while the desktop is out of reach."""
     quiz = await _get_quiz(session, class_id, quiz_id)
-    return await _quiz_read(session, class_id, quiz)
+    return await _quiz_read(session, class_id, quiz, include_answers=include_answers)
 
 
 @router.delete("/quizzes/{quiz_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -587,11 +596,27 @@ async def submit_attempt(
     body: QuizAttemptCreate,
     session: AsyncSession = Depends(get_session),
 ) -> QuizAttemptRead:
+    """Grade and save an attempt. Replaying the same ``client_attempt_id``
+    returns the attempt saved the first time."""
     quiz = await _get_quiz(session, class_id, quiz_id)
     questions = await service.quiz_questions(session, quiz.id)
+    if body.client_attempt_id is not None:
+        saved = await service.attempt_by_client_id(session, quiz.id, body.client_attempt_id)
+        if saved is not None:
+            return _attempt_read(saved, questions)
     attempt = await service.grade_attempt(quiz, questions, body.answers)
+    attempt.client_attempt_id = body.client_attempt_id
+    attempt.created_at = service.clamp_reviewed_at(body.submitted_at, _now())
     session.add(attempt)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        # The same attempt arrived twice at once; the other copy was saved.
+        await session.rollback()
+        saved = await service.attempt_by_client_id(session, quiz.id, body.client_attempt_id or "")
+        if saved is None:
+            raise
+        return _attempt_read(saved, questions)
     await session.refresh(attempt)
     return _attempt_read(attempt, questions)
 

@@ -396,7 +396,8 @@ class TestQuizzes:
         assert quiz["question_count"] == len(quiz["questions"]) > 0
         assert quiz["settings_json"]["ai_grading"] is True
         assert quiz["settings_json"]["seed"] == 4
-        assert all("answer_json" not in q and "answer" not in q for q in quiz["questions"])
+        # Answer keys only go to a phone that asks, to grade offline.
+        assert all("answer_json" not in q and q["answer"] is None for q in quiz["questions"])
 
         async with session_factory() as session:
             rows = await session.scalars(
@@ -429,6 +430,58 @@ class TestQuizzes:
 
         assert (await client.delete(base)).status_code == 204
         assert (await client.get(base)).status_code == 404
+
+    async def test_answer_keys_for_offline_grading(
+        self, client: AsyncClient, class_id: uuid.UUID
+    ) -> None:
+        quiz = (
+            await client.post(
+                f"/api/classes/{class_id}/quizzes/generate",
+                json={"count": 4, "question_types": ["mcq", "tf"], "seed": 4},
+            )
+        ).json()
+
+        url = f"/api/classes/{class_id}/quizzes/{quiz['id']}"
+        keyed = (await client.get(url, params={"include_answers": "true"})).json()
+
+        for q in keyed["questions"]:
+            assert q["answer"] is not None
+            assert ("choice" if q["question_type"] == "mcq" else "value") in q["answer"]
+        assert all(q["answer"] is None for q in (await client.get(url)).json()["questions"])
+
+    async def test_an_offline_attempt_is_saved_once_at_its_time(
+        self, client: AsyncClient, class_id: uuid.UUID
+    ) -> None:
+        quiz = (
+            await client.post(
+                f"/api/classes/{class_id}/quizzes/generate",
+                json={"count": 3, "question_types": ["tf"], "seed": 4},
+            )
+        ).json()
+        url = f"/api/classes/{class_id}/quizzes/{quiz['id']}/attempts"
+        taken = datetime.now(UTC) - timedelta(hours=5)
+        body = {
+            "answers": {quiz["questions"][0]["id"]: {"value": True}},
+            "submitted_at": taken.isoformat(),
+            "client_attempt_id": "phone:attempt-1",
+        }
+
+        first = await client.post(url, json=body)
+        replay = await client.post(url, json=body)
+
+        assert first.status_code == replay.status_code == 201
+        assert first.json()["id"] == replay.json()["id"]
+        assert len((await client.get(url)).json()) == 1
+        saved_at = datetime.fromisoformat(first.json()["created_at"])
+        assert abs(saved_at - taken) < timedelta(seconds=1)
+
+        # A time in the future is taken as now; a bad ID is refused.
+        future = {**body, "client_attempt_id": "phone:attempt-2"}
+        future["submitted_at"] = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+        at = datetime.fromisoformat((await client.post(url, json=future)).json()["created_at"])
+        assert at <= datetime.now(UTC)
+        bad = await client.post(url, json={**body, "client_attempt_id": "no spaces"})
+        assert bad.status_code == 422
 
     async def test_short_answer_needs_ai(self, client: AsyncClient, class_id: uuid.UUID) -> None:
         resp = await client.post(

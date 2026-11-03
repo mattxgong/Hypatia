@@ -705,6 +705,16 @@ async def quiz_attempts(session: AsyncSession, quiz_id: uuid.UUID) -> list[QuizA
     return list(result.scalars().all())
 
 
+async def attempt_by_client_id(
+    session: AsyncSession, quiz_id: uuid.UUID, client_attempt_id: str
+) -> QuizAttempt | None:
+    return await session.scalar(
+        select(QuizAttempt).where(
+            QuizAttempt.quiz_id == quiz_id, QuizAttempt.client_attempt_id == client_attempt_id
+        )
+    )
+
+
 async def grade_attempt(
     quiz: Quiz, questions: Sequence[QuizQuestion], answers: dict[uuid.UUID, dict[str, Any]]
 ) -> QuizAttempt:

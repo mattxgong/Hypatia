@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/study.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/study_provider.dart';
+import '../../providers/study_sync_provider.dart';
 import '../common/error_card.dart';
 import 'generate_study_dialog.dart';
 import 'study_actions.dart';
@@ -263,7 +264,7 @@ class _DeckTile extends ConsumerWidget {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
-        '${deck.dueCount} due · ${deck.cardCount} cards',
+        '${ref.watch(studySyncProvider).dueNow(deck)} due · ${deck.cardCount} cards',
         style: theme.textTheme.labelSmall,
       ),
       onTap: () => ref.read(studySelectionProvider.notifier).state =

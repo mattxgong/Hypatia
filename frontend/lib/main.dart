@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -12,6 +14,7 @@ import 'providers/connection_provider.dart';
 import 'providers/theme_provider.dart';
 import 'services/backend_launcher.dart';
 import 'services/desktop_window.dart';
+import 'services/offline_store.dart';
 import 'utils/platform.dart';
 
 const _externalBackendUrl = String.fromEnvironment('HYPATIA_BACKEND_URL');
@@ -46,12 +49,24 @@ Future<void> main() async {
   if (launcher != null) {
     DesktopWindow(launcher, prefs, rootNavigatorKey).install();
   }
+  // A phone keeps study material and unsent results for when its desktop is
+  // out of reach.
+  final offlineStore = launcher == null
+      ? FileOfflineStore(
+          Directory(
+            '${(await getApplicationSupportDirectory()).path}'
+            '${Platform.pathSeparator}offline',
+          ),
+        )
+      : null;
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
       backendLauncherProvider.overrideWithValue(launcher),
       // Phones and tablets reach a paired desktop's backend instead.
       remoteClientProvider.overrideWithValue(launcher == null),
+      if (offlineStore != null)
+        offlineStoreProvider.overrideWithValue(offlineStore),
     ],
   );
   // Subscribe to the launcher before it starts so no status or log line is

@@ -120,6 +120,9 @@ class Flashcard {
     required this.stale,
     required this.repetitions,
     required this.intervalDays,
+    this.learningStep,
+    this.dueAt,
+    this.lastReviewedAt,
   });
 
   factory Flashcard.fromJson(Map<String, dynamic> json) => Flashcard(
@@ -133,6 +136,9 @@ class Flashcard {
     stale: json['stale'] as bool,
     repetitions: json['repetitions'] as int,
     intervalDays: json['interval_days'] as int,
+    learningStep: json['learning_step'] as int?,
+    dueAt: _dateTime(json['due_at']),
+    lastReviewedAt: _dateTime(json['last_reviewed_at']),
   );
 
   final String id;
@@ -146,11 +152,22 @@ class Flashcard {
   final int repetitions;
   final int intervalDays;
 
+  /// Position in the (re)learning steps; null once graduated.
+  final int? learningStep;
+  final DateTime? dueAt;
+  final DateTime? lastReviewedAt;
+
+  /// Never rated: such cards are introduced a few a day.
+  bool get unseen => lastReviewedAt == null;
+
   String get question =>
       cardType == CardType.cloze ? clozeQuestion(front) : front;
 
   String get answer => cardType == CardType.cloze ? clozeAnswer(front) : back;
 }
+
+DateTime? _dateTime(Object? value) =>
+    value is String ? DateTime.parse(value).toLocal() : null;
 
 class QuizSummary {
   const QuizSummary({
@@ -200,6 +217,8 @@ class QuizQuestion {
     this.points = 1,
     required this.pagePaths,
     required this.stale,
+    this.answer,
+    this.explanation,
   });
 
   factory QuizQuestion.fromJson(Map<String, dynamic> json) {
@@ -217,6 +236,8 @@ class QuizQuestion {
       points: json['points'] as int? ?? 1,
       pagePaths: (json['page_paths'] as List<dynamic>).cast<String>(),
       stale: json['stale'] as bool,
+      answer: json['answer'] as Map<String, dynamic>?,
+      explanation: json['explanation'] as String?,
     );
   }
 
@@ -232,6 +253,10 @@ class QuizQuestion {
   final int points;
   final List<String> pagePaths;
   final bool stale;
+
+  /// The answer key, sent only to a phone that asks for it, to grade offline.
+  final Map<String, dynamic>? answer;
+  final String? explanation;
 }
 
 class Quiz {
@@ -307,6 +332,7 @@ class QuizAttempt {
     required this.maxScore,
     required this.results,
     required this.createdAt,
+    this.pending = false,
   });
 
   factory QuizAttempt.fromJson(Map<String, dynamic> json) => QuizAttempt(
@@ -324,6 +350,10 @@ class QuizAttempt {
   final double maxScore;
   final List<QuestionResult> results;
   final DateTime createdAt;
+
+  /// Graded on this phone and not yet saved on the computer (its [id] is the
+  /// client attempt ID). Short answers are graded once it's sent.
+  final bool pending;
 }
 
 /// Which wiki pages a generation request covers.

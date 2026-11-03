@@ -764,6 +764,59 @@ no text layer (it's cheap to include, and it helps desktop users too).
 - Mark cached content as stale when its `page_hashes` no longer match (the server already
   computes `out_of_date`).
 
+**Done (2026-11-03, W18).**
+- **Kept on the phone** (`services/offline_store.dart`):
+  - `ApiClient` saves the last answer to each study and wiki read: classes, files, wiki
+    tree and pages, chat history, decks, cards, quizzes. It gives that answer back when
+    the desktop doesn't answer.
+  - The files are JSON under `getApplicationSupportDirectory()/offline`, one per request,
+    written aside and renamed so a crash can't leave half a file.
+  - Wiki pages are kept as they are read. Every connection also fetches each deck's cards
+    and each quiz with its answer keys, so everything is ready before the phone goes
+    offline.
+  - The desktop app keeps nothing (an in-memory store).
+- **The queue** (`providers/study_sync_provider.dart`): every rating and quiz attempt goes
+  through it, on the desktop too, where it simply empties at once.
+  - Each item gets a client ID and the time it was made, is saved to disk, and is sent
+    in order.
+  - Sending stops at the first item that gets no answer, a 5xx, a 401 or a 429.
+  - An item the desktop refuses (a deleted card, say) is dropped, and its reason is shown.
+  - Undo takes a rating back off the queue if it hasn't been sent; otherwise it undoes it
+    on the desktop, waiting for one that is still on its way.
+  - Tested: ratings made offline survive a restart and are sent once each, in order, with
+    their original times.
+- **Due cards offline** are worked out from the kept cards, the way the desktop picks them:
+  started cards that are due by now, then up to 20 unseen ones. 20 is the desktop's
+  default daily new-card limit, which the phone can't ask for offline. Cards rated on the
+  phone are left out, and deck due counts drop by them.
+  - No SM-2 port: a card rated Again offline doesn't come back until the next sync.
+  - A known approximation: unseen cards introduced earlier that day on another device
+    don't count against the 20.
+- **Quizzes offline:**
+  - `GET /quizzes/{id}?include_answers=true` adds each question's answer key and
+    explanation, and phones always ask for it.
+  - `services/quiz_grading.dart` follows `grading.py`. Dart has no Unicode decomposition, so
+    accents are folded from a table of accented Latin and Greek letters. The desktop's
+    grading test cases run against it.
+  - An attempt graded on the phone is marked pending: it shows a notice, and "Review my
+    mistakes" is hidden until the desktop has it.
+  - Short answers can be self-checked offline. The verdict goes along as `self_grade`, which
+    the desktop accepts as is. Unchecked short answers are graded on the desktop when sent.
+  - Backend: `quiz_attempts.client_attempt_id`, unique per quiz, so a replayed attempt is
+    saved once. `submitted_at` is clamped like a review's `reviewed_at`, and is saved as the
+    attempt's `created_at`.
+- **Opening offline:** with a pairing and a kept class list, an unreachable desktop no longer
+  blocks the app. It opens under the offline banner, which also counts the results waiting
+  to be sent. Before the first connection, the app's requests go to the desktop's address
+  rather than the phone's own.
+- **Each time the desktop is reached** (`ConnectionGate`), the queue is flushed, then what's
+  kept for offline use is refreshed and the deck and quiz lists reload.
+- **Not done:**
+  - Kept wiki pages are never pruned: they are small, and the plan is to watch real use.
+  - Stale marking offline uses the `stale` flags as of the last sync.
+  - Generating, editing and deleting still need the desktop (they show the usual error).
+- **Not yet tried on the emulator in airplane mode.**
+
 ### 10.15 Notifications (local, not FCM)
 
 - `flutter_local_notifications`: schedule a daily "N cards due in <Class>" reminder at a

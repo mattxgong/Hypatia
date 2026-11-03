@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/study.dart';
 import '../services/api_client.dart';
+import 'connection_provider.dart';
 import 'foreground_provider.dart';
 import 'wiki_provider.dart';
 
@@ -57,7 +58,14 @@ final quizProvider =
       ref,
       key,
     ) async {
-      return ref.read(apiClientProvider).getQuiz(key.classId, key.quizId);
+      // A phone takes the answer keys along, to grade while offline.
+      return ref
+          .read(apiClientProvider)
+          .getQuiz(
+            key.classId,
+            key.quizId,
+            includeAnswers: ref.read(remoteClientProvider),
+          );
     });
 
 /// An AI generation task the Study panel shows until it finishes.

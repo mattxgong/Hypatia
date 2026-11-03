@@ -7,6 +7,7 @@ import '../../models/study.dart';
 import '../../providers/chat_provider.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/study_provider.dart';
+import '../../providers/study_sync_provider.dart';
 import '../../services/api_client.dart';
 import '../../utils/window_size.dart';
 import '../common/error_card.dart';
@@ -128,12 +129,11 @@ class _QuizViewState extends ConsumerState<QuizView> {
     setState(() => _submitting = true);
     try {
       final attempt = await ref
-          .read(apiClientProvider)
-          .submitQuizAttempt(classId, quiz.summary.id, Map.of(_answers));
+          .read(studySyncProvider.notifier)
+          .submitAttempt(classId, quiz, Map.of(_answers));
       if (!mounted) return;
       setState(() => _attempt = attempt);
       _answers.clear(); // submitted: no draft to come back to
-      ref.invalidate(quizListProvider(classId));
     } on ApiException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -187,12 +187,16 @@ class _QuizViewState extends ConsumerState<QuizView> {
     setState(() => _grading = questionId);
     if (attempt == null) return;
     try {
-      final updated = await ref.read(apiClientProvider).selfGradeAttempt(
-        classId,
-        quiz.summary.id,
-        attempt.id,
-        {questionId: correct},
-      );
+      final updated = attempt.pending
+          ? await ref
+                .read(studySyncProvider.notifier)
+                .selfGradePending(quiz, attempt, questionId, correct)
+          : await ref.read(apiClientProvider).selfGradeAttempt(
+              classId,
+              quiz.summary.id,
+              attempt.id,
+              {questionId: correct},
+            );
       if (!mounted) return;
       setState(() => _attempt = updated);
       ref.invalidate(quizListProvider(classId));
@@ -320,7 +324,7 @@ class _QuizViewState extends ConsumerState<QuizView> {
                           : const Text('Submit'),
                     )
                   else if (narrow) ...[
-                    if (attempt.results.any(isMistake))
+                    if (!attempt.pending && attempt.results.any(isMistake))
                       IconButton.filledTonal(
                         onPressed: () => _reviewMistakes(classId, attempt),
                         icon: const Icon(Icons.school_outlined),
@@ -332,7 +336,7 @@ class _QuizViewState extends ConsumerState<QuizView> {
                       tooltip: 'Retake',
                     ),
                   ] else ...[
-                    if (attempt.results.any(isMistake)) ...[
+                    if (!attempt.pending && attempt.results.any(isMistake)) ...[
                       FilledButton.tonalIcon(
                         onPressed: () => _reviewMistakes(classId, attempt),
                         icon: const Icon(Icons.school_outlined, size: 16),
@@ -358,14 +362,21 @@ class _QuizViewState extends ConsumerState<QuizView> {
                     if (index == 0) {
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 24),
-                        child: SessionSummary(
-                          score: attempt.score,
-                          maxScore: attempt.maxScore,
-                          weak: weakPages(
-                            quiz.questions
-                                .where((q) => (results[q.id]?.score ?? 0) < 0.5)
-                                .map((q) => q.pagePaths),
-                          ),
+                        child: Column(
+                          children: [
+                            if (attempt.pending) const _PendingNotice(),
+                            SessionSummary(
+                              score: attempt.score,
+                              maxScore: attempt.maxScore,
+                              weak: weakPages(
+                                quiz.questions
+                                    .where(
+                                      (q) => (results[q.id]?.score ?? 0) < 0.5,
+                                    )
+                                    .map((q) => q.pagePaths),
+                              ),
+                            ),
+                          ],
                         ),
                       );
                     }
@@ -398,6 +409,40 @@ class _QuizViewState extends ConsumerState<QuizView> {
           ],
         );
       },
+    );
+  }
+}
+
+/// Over an attempt graded on the phone while the computer was out of reach.
+class _PendingNotice extends StatelessWidget {
+  const _PendingNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      color: theme.colorScheme.tertiaryContainer,
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              color: theme.colorScheme.onTertiaryContainer,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Graded on this phone while your computer is out of reach. '
+                "It's saved there when it's back, and short answers you "
+                "haven't checked are graded then.",
+                style: TextStyle(color: theme.colorScheme.onTertiaryContainer),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
