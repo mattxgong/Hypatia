@@ -23,6 +23,7 @@ import '../../widgets/sidebar/wiki_tree.dart';
 import '../../widgets/study/flashcard_review.dart';
 import '../../widgets/study/quiz_view.dart';
 import '../../widgets/study/study_panel.dart';
+import '../../widgets/study/study_reminders_dialog.dart';
 import '../../widgets/wiki_viewer/wiki_viewer.dart';
 
 /// Keys for the panes that hold state worth keeping (a review session, the
@@ -294,6 +295,7 @@ enum _MoreAction {
   theme,
   remoteAccess,
   pairedComputer,
+  studyReminders,
   about,
 }
 
@@ -340,6 +342,8 @@ class _MoreMenu extends ConsumerWidget {
             showRemoteAccessDialog(context);
           case _MoreAction.pairedComputer:
             showPairedComputerDialog(context);
+          case _MoreAction.studyReminders:
+            showStudyRemindersDialog(context);
           case _MoreAction.about:
             showHypatiaAboutDialog(context);
         }
@@ -375,6 +379,12 @@ class _MoreMenu extends ConsumerWidget {
             _MoreAction.pairedComputer,
             Icons.computer_outlined,
             'Your computer…',
+          ),
+        if (remoteClient)
+          item(
+            _MoreAction.studyReminders,
+            Icons.notifications_outlined,
+            'Study reminders…',
           ),
         item(_MoreAction.about, Icons.info_outline, 'About Hypatia'),
       ],

@@ -11,6 +11,7 @@ import '../providers/class_provider.dart';
 import '../providers/layout_provider.dart';
 import '../providers/search_provider.dart';
 import '../providers/study_provider.dart';
+import '../services/study_notifications.dart';
 import '../providers/theme_provider.dart';
 import '../providers/upload_provider.dart';
 import '../providers/wiki_provider.dart';
@@ -85,6 +86,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final sizeClass = windowSizeClassOf(context);
     final expanded = sizeClass == WindowSizeClass.expanded;
     _persistLayout();
+    // A tapped study reminder opens the decks. It may have launched the app,
+    // before this screen was built, so the request is a flag, not an event.
+    if (ref.watch(openStudyRequestedProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !ref.read(openStudyRequestedProvider)) return;
+        ref.read(openStudyRequestedProvider.notifier).state = false;
+        ref.read(sidebarModeProvider.notifier).state = SidebarMode.study;
+        showDestination(ref, HomeDestination.study);
+      });
+    }
     ref.listen(chatRevealRequestProvider, (_, _) {
       ref.read(chatPanelCollapsedProvider.notifier).state = false;
       showDestination(ref, HomeDestination.chat);

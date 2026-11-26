@@ -14,6 +14,7 @@ import 'package:frontend/providers/theme_provider.dart';
 import 'package:frontend/providers/wiki_provider.dart';
 import 'package:frontend/screens/home_screen.dart';
 import 'package:frontend/services/offline_store.dart';
+import 'package:frontend/services/study_notifications.dart';
 import 'package:frontend/utils/window_size.dart';
 import 'package:frontend/widgets/chat_panel/chat_panel.dart';
 import 'package:frontend/widgets/sidebar/add_file_button.dart';
@@ -226,6 +227,29 @@ void main() {
       await pumpHome(tester, _phone);
       await openQuiz(tester);
       expect(find.text('1 of 1 answered'), findsOneWidget);
+    });
+
+    testWidgets('a tapped study reminder opens the Study tab, even one that '
+        'launched the app', (tester) async {
+      await pumpHome(tester, _phone);
+      container.read(openStudyRequestedProvider.notifier).state = true;
+      await tester.pumpAndSettle();
+      expect(container.read(compactDestinationProvider), HomeDestination.study);
+      expect(container.read(openStudyRequestedProvider), isFalse);
+
+      // Requested before the home screen was built.
+      await tester.pumpWidget(const SizedBox());
+      container.read(compactDestinationProvider.notifier).state =
+          HomeDestination.wiki;
+      container.read(openStudyRequestedProvider.notifier).state = true;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(compactDestinationProvider), HomeDestination.study);
     });
 
     testWidgets('search opens in the app bar and Back closes it', (

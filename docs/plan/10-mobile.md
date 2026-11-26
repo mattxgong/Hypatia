@@ -448,10 +448,15 @@ work in W18.
   tag-vs-pubspec check working.
 - **Kotlin Gradle Plugin warning (seen 2026-11-26):** Android builds warn that
   `desktop_drop` 0.6.1 applies KGP, which future Flutter versions will refuse. Its fix
-  (0.8.x) assumes the app uses Flutter's built-in Kotlin. With the app still on the
-  `org.jetbrains.kotlin.android` plugin, 0.8.4 kept the warning and broke the build (its
-  Android class wasn't compiled), so it was reverted. To do, before W22: move the app to
-  built-in Kotlin, upgrade Flutter to match CI (3.47), then take `desktop_drop` 0.9.x.
+  (0.8.x) assumes the app uses Flutter's built-in Kotlin. A try with 0.8.4 kept the
+  warning and failed to build (`DesktopDropPlugin` not found), so it was reverted. The
+  next day 0.6.1 failed the same way until `flutter clean`, so that failure was most
+  likely stale build output, not 0.8.4. To do, before W22: upgrade Flutter to match CI
+  (3.47), move the app to built-in Kotlin if needed, then try `desktop_drop` 0.9.x
+  after a `flutter clean`.
+- **Toolchain (2026-11-27, W19):** Android Gradle Plugin 9.0.1 → 9.1.0 and Gradle 9.1.0 →
+  9.3.1. `flutter_local_notifications` 23 needs `androidx.core` 1.19, which needs AGP 9.1,
+  which needs Gradle 9.3.1. The debug APK builds.
 
 ### 10.10 Isolate desktop-only code
 
@@ -760,7 +765,7 @@ no text layer (it's cheap to include, and it helps desktop users too).
     wrong, which an LLM summary tolerates but quoting doesn't. Printed text was only
     tested on the 16 generated images, so a few real printed photos are still worth
     adding. Tesseract wasn't installed; on handwriting it is generally weaker than
-    PP-OCR, so the comparison wasn't pursued. Recommendation: confirm RapidOCR.
+    PP-OCR, so the comparison wasn't pursued. Confirmed 2026-11-27.
     W4 should turn on RapidOCR's text-direction classifier, or try 0° and 180° when
     confidence is low, because of the reversed line.
   - Install: Apache-2.0 for code and models (models from PaddleOCR, see its
@@ -887,6 +892,45 @@ no text layer (it's cheap to include, and it helps desktop users too).
   APNs/FCM credentials, so they're out of scope for Option A. Show them on the next app open.
 - Background sync (`workmanager` / iOS `BGAppRefreshTask`) is best-effort, and iOS may never
   run it. Don't build features that depend on it. Sync on app open and resume is enough.
+
+**Done (2026-11-27, W19).**
+- **Setting:** "Study reminders…" (phone menu; a bell in the sidebar footer on a tablet).
+  It's off by default, at 6 pm, saved in shared preferences. Turning it on asks for
+  notification permission (Android 13+, iOS). If that's refused, it stays off and says
+  how to allow it.
+- **One reminder a day, not one per Class:** "22 cards due", with "Biology: 2 · Deep
+  Learning: 20" (or "In Biology" for one Class). Days with nothing due get none.
+- **Planned from the kept cards** (`providers/study_reminders_provider.dart`,
+  `planReminders`): the cards each sync stores for offline use, counted the way the
+  desktop does. That's started cards due by the reminder time, plus up to 20 unseen.
+  Ratings still queued on the phone are left out.
+  - The next 7 days are scheduled as separate one-off reminders, so they keep coming if
+    the app isn't opened. Later days count cards as they stand, so they grow, which is
+    right while nothing is studied.
+  - They're planned again 2 s after the app starts, after each sync, and whenever a
+    rating is queued or sent.
+  - Times are built from the wall clock, so 6 pm stays 6 pm across a daylight-saving
+    change.
+- **Notifications** (`services/study_notifications.dart`):
+  - `flutter_local_notifications` with `inexactAllowWhileIdle`, so no exact-alarm
+    permission is needed.
+  - Instants are passed as UTC `TZDateTime`s, so no time zone database is loaded.
+  - Android: core library desugaring, `RECEIVE_BOOT_COMPLETED`, and the plugin's
+    scheduled and boot receivers, so reminders survive a reboot. The plugin's manifest
+    brings `POST_NOTIFICATIONS`.
+  - iOS: the notification center delegate is set in `AppDelegate.swift`. iOS's limit of
+    64 pending notifications is far off at 7.
+  - The desktop app and tests get a no-op version.
+- **Tapping a reminder** opens the Study tab, including when it launched the app. The
+  request is kept as a flag until the home screen is built.
+- **Tested:**
+  - the plan's counts, the 20-card cap, a time already past today, days with nothing
+    due, and ratings still queued
+  - permission refused or granted, a new time, and turning reminders off
+  - a tap opening the Study tab
+- **Not tried yet on the emulator:** the permission prompt, a reminder firing, and the
+  reboot receiver. The notification icon is the launcher icon; Android may show it as a
+  plain silhouette, so a monochrome icon is worth adding before release.
 
 ---
 
@@ -1237,11 +1281,12 @@ lifetime (system tray), image OCR (local engine), tablets (first-class), doc loc
 
 Still open:
 
-1. **OCR engine**: RapidOCR, recommended after the real-photo run (2026-11-26, see
-   10.13a). It read neat handwriting with 7% character error and cursive with 12%. Your
-   call to confirm.
-2. **Final app identifier**: keep `com.mattxgong.hypatia` permanently? Confirm before
+1. **Final app identifier**: keep `com.mattxgong.hypatia` permanently? Confirm before
    sharing APKs beyond your own devices (see 10.9).
+
+Resolved 2026-11-27: **OCR engine is RapidOCR**, for now. On real phone photos of
+handwritten pages it read neat handwriting with 7% character error and cursive with 12%
+(see 10.13a). A few real photos of printed pages are still worth a quick run before W4.
 
 Resolved 2026-11-26: **no PWA for v1.** A web client would need web versions of what the
 native app now relies on: file storage for the offline cache and study queue, secure

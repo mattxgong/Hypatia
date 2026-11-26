@@ -12,6 +12,7 @@ import '../../utils/shortcuts.dart';
 import '../remote/connection_gate.dart';
 import '../remote/remote_access_dialog.dart';
 import '../study/study_panel.dart';
+import '../study/study_reminders_dialog.dart';
 import 'add_file_button.dart';
 import 'class_dropdown.dart';
 import 'provider_selector.dart';
@@ -140,6 +141,15 @@ class Sidebar extends ConsumerWidget {
                     icon: const Icon(Icons.computer_outlined, size: 18),
                     onPressed: () => showPairedComputerDialog(context),
                     tooltip: 'Your computer',
+                    iconSize: 18,
+                    padding: EdgeInsets.zero,
+                    constraints: HypatiaTokens.iconButtonSize(context, 32),
+                  ),
+                if (ref.watch(remoteClientProvider))
+                  IconButton(
+                    icon: const Icon(Icons.notifications_outlined, size: 18),
+                    onPressed: () => showStudyRemindersDialog(context),
+                    tooltip: 'Study reminders',
                     iconSize: 18,
                     padding: EdgeInsets.zero,
                     constraints: HypatiaTokens.iconButtonSize(context, 32),

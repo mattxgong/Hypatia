@@ -15,6 +15,7 @@ import 'providers/theme_provider.dart';
 import 'services/backend_launcher.dart';
 import 'services/desktop_window.dart';
 import 'services/offline_store.dart';
+import 'services/study_notifications.dart';
 import 'utils/platform.dart';
 
 const _externalBackendUrl = String.fromEnvironment('HYPATIA_BACKEND_URL');
@@ -59,6 +60,7 @@ Future<void> main() async {
           ),
         )
       : null;
+  final notifications = launcher == null ? LocalStudyNotifications() : null;
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
@@ -67,7 +69,13 @@ Future<void> main() async {
       remoteClientProvider.overrideWithValue(launcher == null),
       if (offlineStore != null)
         offlineStoreProvider.overrideWithValue(offlineStore),
+      if (notifications != null)
+        studyNotificationsProvider.overrideWithValue(notifications),
     ],
+  );
+  await notifications?.initialize(
+    onTap: () =>
+        container.read(openStudyRequestedProvider.notifier).state = true,
   );
   // Subscribe to the launcher before it starts so no status or log line is
   // missed.

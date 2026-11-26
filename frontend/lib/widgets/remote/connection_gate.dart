@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/connection_provider.dart';
 import '../../providers/foreground_provider.dart';
+import '../../providers/study_reminders_provider.dart';
 import '../../providers/study_sync_provider.dart';
 import '../../services/offline_store.dart';
 import '../../services/websocket_service.dart';
@@ -44,6 +45,17 @@ class _ConnectionGateState extends ConsumerState<ConnectionGate> {
   /// The app is on screen; it stays until the phone needs pairing again.
   bool _appShown = false;
 
+  /// Study reminders are planned again shortly after the cards change.
+  Timer? _reschedule;
+
+  void _rescheduleSoon() {
+    _reschedule?.cancel();
+    _reschedule = Timer(
+      const Duration(seconds: 2),
+      () => unawaited(ref.read(studyRemindersProvider.notifier).reschedule()),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -52,10 +64,13 @@ class _ConnectionGateState extends ConsumerState<ConnectionGate> {
       onShow: () => ref.read(appInForegroundProvider.notifier).state = true,
       onResume: () => unawaited(_resume()),
     );
+    // Days may have passed since the reminders were last planned.
+    _rescheduleSoon();
   }
 
   @override
   void dispose() {
+    _reschedule?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -71,9 +86,15 @@ class _ConnectionGateState extends ConsumerState<ConnectionGate> {
     ref.listen(connectionProvider, (previous, next) {
       if (next.status == ConnectionStatus.connected &&
           previous?.status != ConnectionStatus.connected) {
-        unawaited(ref.read(studySyncProvider.notifier).sync());
+        unawaited(
+          ref.read(studySyncProvider.notifier).sync().then((_) {
+            if (mounted) _rescheduleSoon();
+          }),
+        );
       }
     });
+    // A rating queued or sent changes what's due.
+    ref.listen(studySyncProvider, (_, _) => _rescheduleSoon());
     final connection = ref.watch(connectionProvider);
     final status = connection.status;
     final blocked =

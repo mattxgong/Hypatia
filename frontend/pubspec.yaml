@@ -63,6 +63,8 @@ dependencies:
   qr_flutter: ^4.1.0
   tray_manager: ^0.5.3
   mobile_scanner: ^7.5.0
+  flutter_local_notifications: ^23.0.4
+  timezone: ^0.11.2
 
 dev_dependencies:
   flutter_test:

@@ -93,7 +93,8 @@ frontend/            Flutter application
                        connection_provider: a phone's link to its paired desktop;
                        study_sync_provider: queue of card ratings and quiz attempts,
                        sent in order with client IDs, kept on a phone while offline,
-                       and due cards worked out offline)
+                       and due cards worked out offline; study_reminders_provider:
+                       the daily "cards due" reminder, planned from the kept cards)
     screens/           Full-screen views (home_screen, class_settings_screen)
       home/            Home screen layouts by window size class: compact (phones, bottom
                        nav), medium (rail + 2 panes), expanded (3 panes); home_panes.dart
@@ -110,6 +111,8 @@ frontend/            Flutter application
                               them and answers from them when the desktop is unreachable)
                               and the study queue
       quiz_grading.dart       Grades quizzes on the phone offline, following grading.py
+      study_notifications.dart  Phone side: flutter_local_notifications for study
+                              reminders (a no-op on desktop and in tests)
     utils/
       platform.dart      isDesktop
       window_size.dart   WindowSizeClass (compact < 600 <= medium < 840 <= expanded), from the window
@@ -131,7 +134,10 @@ frontend/            Flutter application
                        action_menu.dart: menu, or bottom sheet on a phone)
   android/, ios/       Mobile targets (Phase 10), app ID com.mattxgong.hypatia.
                        compileSdk is 37 for the app and, via android/build.gradle.kts,
-                       for every plugin (some still declare older SDKs)
+                       for every plugin (some still declare older SDKs). AGP 9.1.0,
+                       Gradle 9.3.1, core library desugaring on (local notifications).
+                       After a plugin change, `flutter clean` if Android builds fail
+                       oddly: stale output caused a false "plugin class not found"
 
 data/                Runtime data (gitignored; DB, wiki repos, uploaded files live here)
 docs/
