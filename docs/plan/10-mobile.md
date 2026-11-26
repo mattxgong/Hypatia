@@ -121,7 +121,7 @@ A cheaper interim step is a **PWA served by the desktop backend** (Flutter web b
 It needs no app store, but it inherits all of Option A's networking and auth work, and
 it adds some of its own. `dart:io` and `media_kit` need web alternatives. iOS PWAs have
 limited background and notification support. Without TLS the page isn't a secure context.
-It's worth considering only if store distribution is unwanted (§10).
+Decided 2026-11-26: not for v1 (see §10, which says when to reopen it).
 
 ---
 
@@ -1178,11 +1178,20 @@ lifetime (system tray), image OCR (local engine), tablets (first-class), doc loc
 
 Still open:
 
-1. **PWA**: still worth pursuing, now that native Android distribution is decided? (Probably not.)
-2. **OCR engine**: provisionally RapidOCR (2026-11-01, see 10.13a). Confirm with real
+1. **OCR engine**: provisionally RapidOCR (2026-11-01, see 10.13a). Confirm with real
    photos before W4 ships camera capture.
-3. **Final app identifier**: keep `com.mattxgong.hypatia` permanently? Confirm before
+2. **Final app identifier**: keep `com.mattxgong.hypatia` permanently? Confirm before
    sharing APKs beyond your own devices (see 10.9).
+
+Resolved 2026-11-26: **no PWA for v1.** A web client would need web versions of what the
+native app now relies on: file storage for the offline cache and study queue, secure
+token storage, certificate pinning, and video playback. It would also need a token in the
+WebSocket URL, and a trusted certificate, because browsers can't pin the self-signed one.
+iOS also limits PWA background work and notifications, which offline study and reminders
+need. The backend and API don't depend on this, so a web client can still be added later.
+Reopen it if an iPhone becomes a target: then the choice is the paid Apple Developer
+account versus a PWA over Tailscale HTTPS, since a free Apple ID's sideloaded app expires
+after 7 days.
 
 Resolved 2026-10-19 (second round): close-to-tray only while remote access is on, no
 in-app lock, public repo, free Apple ID for iOS, `com.mattxgong.hypatia` as the initial
