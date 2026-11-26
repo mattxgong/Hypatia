@@ -326,11 +326,29 @@ Options, roughly in order of preference:
   device every 3 s, then hides the code. Each device shows when it was last seen, from
   which IP, and a Revoke button.
 
-### 10.4 Discovery (optional)
+### 10.4 Discovery
 
-QR pairing already carries the URL. Optional mDNS advertisement (`_hypatia._tcp`) with
-the Flutter `bonsoir` package would survive DHCP IP changes. Without it, a changed desktop
-IP means re-scanning the QR code, or using the Tailscale MagicDNS name.
+QR pairing already carries the URL. mDNS advertisement (`_hypatia._tcp`) with the Flutter
+`bonsoir` package would survive DHCP IP changes. Without it, a changed desktop IP means
+re-scanning the QR code, or using the Tailscale MagicDNS name.
+
+**Planned, no longer optional (2026-11-26).** On the emulator run of W18, the laptop had
+moved networks since pairing (old addresses `131.159.204.128` and `172.23.96.1`, now
+`192.168.0.101`). The phone kept knocking on the stored addresses and couldn't connect
+until it was paired again. Tailscale wasn't running at pairing time, so it had no stable
+address to fall back to. A laptop that moves between networks is the normal case, so:
+- The desktop advertises `_hypatia._tcp` on the LAN while remote access is on. The TXT
+  record carries the certificate fingerprint (or a short ID derived from it).
+- When none of its stored addresses answer, the phone browses for the service and accepts
+  only an advertiser whose certificate matches the pinned fingerprint. The pin, not the
+  advertisement, is what's trusted. It then adds the found address to its list.
+- Also: the phone refreshes its stored address list from the desktop on each connection,
+  so addresses the desktop gains (such as Tailscale turned on later) are learned without
+  re-pairing.
+- The unreachable screen should hint at the cause ("your computer may be on a different
+  network") and offer Pair again directly.
+- Android: needs `CHANGE_WIFI_MULTICAST_STATE` and a multicast lock while browsing. iOS:
+  `NSBonjourServices` with `_hypatia._tcp`, plus the existing local network prompt.
 
 ### 10.5 Make chat resilient to disconnects (bug)
 
@@ -428,6 +446,12 @@ work in W18.
 - `pubspec.yaml` `version: 0.2.0` has no build number. The stores need an increasing
   `versionCode`/`CFBundleVersion`, so pass `--build-number` in CI and keep `release.yml`'s
   tag-vs-pubspec check working.
+- **Kotlin Gradle Plugin warning (seen 2026-11-26):** Android builds warn that
+  `desktop_drop` 0.6.1 applies KGP, which future Flutter versions will refuse. Its fix
+  (0.8.x) assumes the app uses Flutter's built-in Kotlin. With the app still on the
+  `org.jetbrains.kotlin.android` plugin, 0.8.4 kept the warning and broke the build (its
+  Android class wasn't compiled), so it was reverted. To do, before W22: move the app to
+  built-in Kotlin, upgrade Flutter to match CI (3.47), then take `desktop_drop` 0.9.x.
 
 ### 10.10 Isolate desktop-only code
 
@@ -815,7 +839,15 @@ no text layer (it's cheap to include, and it helps desktop users too).
   - Kept wiki pages are never pruned: they are small, and the plan is to watch real use.
   - Stale marking offline uses the `stale` flags as of the last sync.
   - Generating, editing and deleting still need the desktop (they show the usual error).
-- **Not yet tried on the emulator in airplane mode.**
+- **Emulator run in airplane mode (2026-11-26): passed.** Ratings and a quiz taken offline
+  worked, the app reopened offline, and on reconnecting the results reached the desktop
+  once. The run found two problems outside W18:
+  - Inline math wider than a phone line overflowed (in a quiz option). Fixed:
+    `markdown_math.dart` splits inline formulas where TeX breaks lines, so they wrap. A
+    part with no break point that is still too wide is scaled down to the line, keeping
+    its baseline.
+  - The phone had to be paired again after the laptop changed networks (see 10.4, which
+    made W24 planned).
 
 ### 10.15 Notifications (local, not FCM)
 
@@ -1046,7 +1078,7 @@ Tasks are split where one part can start much earlier than the rest (for example
 | W21 | 10.7 mobile uploads: progress UI, `background_downloader`, cellular warning | frontend | W16, W20 | 2-3 d |
 | W22 | 10C-release: `build-android.yml`, keystore secrets, signed APK + SHA-256 on tag | CI | W11 | 1-2 d |
 | W23 | Docs: `CLAUDE.md`, README, troubleshooting (firewall, Tailscale, tray on GNOME, OCR) | docs | lands with each item; final pass at the end | 1 d |
-| W24 | (Optional) 10.4 mDNS discovery | both | W7, W17 | 2 d |
+| W24 | 10.4 discovery: mDNS advertise/browse (fingerprint-checked), refresh stored addresses on connect | both | W7, W17 | 2-3 d |
 
 Phase 11 work folded in (see [11-study-and-ux.md](./11-study-and-ux.md), "Ordering
 relative to Phase 10"):
@@ -1133,7 +1165,7 @@ Each milestone ends with the full CI check set green (`ruff`, `mypy`, `pytest`,
 | **M3 Phone and tablet layouts** | W14, W15 | All screens are usable at 390x844, 800x1280, and 1280x800; rotation and split-screen keep state; the widget-test matrix passes. | ~6 wk / ~9 wk |
 | **M4 Offline study** | W18, W19 | In airplane mode: review due cards and take a quiz (deterministic grading). On reconnect the queue flushes exactly once, and intervals match an online review. A daily "cards due" notification fires. | ~6.5 wk / ~10 wk |
 | **M5 Capture** | W4, W20, W21 | A photographed printed page becomes a wiki source with readable text. A recorded lecture is transcribed on the desktop. Sharing a PDF from another app uploads it. A large video upload shows progress and survives backgrounding. | ~7.5 wk / ~11.5 wk |
-| **M6 v1 release (Android)** | W22, W23 (W24 optional) | Tagging `v*` publishes a signed APK + SHA-256. A fresh install → pair → use works by following the docs alone. | ~8 wk / ~12 wk |
+| **M6 v1 release (Android)** | W22, W23, W24 | Tagging `v*` publishes a signed APK + SHA-256. A fresh install → pair → use works by following the docs alone. | ~8 wk / ~12 wk |
 | **Later: iOS** | §6.5 steps 2-5 | CI-built IPA installed via `xtool install` on a free Apple ID, and the app works without the Share Extension. | +1-2 wk |
 
 The two-track column assumes tracks A/B and C/D run concurrently (for example, you on one,
