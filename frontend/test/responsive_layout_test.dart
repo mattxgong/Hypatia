@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:frontend/models/hypatia_class.dart';
+import 'package:frontend/models/study.dart';
 import 'package:frontend/providers/class_provider.dart';
 import 'package:frontend/providers/layout_provider.dart';
 import 'package:frontend/providers/search_provider.dart';
@@ -12,6 +13,7 @@ import 'package:frontend/providers/study_provider.dart';
 import 'package:frontend/providers/theme_provider.dart';
 import 'package:frontend/providers/wiki_provider.dart';
 import 'package:frontend/screens/home_screen.dart';
+import 'package:frontend/services/offline_store.dart';
 import 'package:frontend/utils/window_size.dart';
 import 'package:frontend/widgets/chat_panel/chat_panel.dart';
 import 'package:frontend/widgets/sidebar/add_file_button.dart';
@@ -26,6 +28,28 @@ class _NoClasses extends ClassListNotifier {
   Future<List<HypatiaClass>> build() async => [];
 }
 
+final _trueFalseQuiz = Quiz(
+  summary: QuizSummary.fromJson({
+    'id': 'quiz-1',
+    'class_id': 'class-1',
+    'name': 'Entropy quiz',
+    'question_count': 1,
+    'stale_count': 0,
+    'attempt_count': 0,
+    'created_at': '2026-10-01T00:00:00Z',
+  }),
+  questions: const [
+    QuizQuestion(
+      id: 'q1',
+      position: 0,
+      type: QuestionType.trueFalse,
+      prompt: 'Entropy measures uncertainty.',
+      pagePaths: [],
+      stale: false,
+    ),
+  ],
+);
+
 // The test matrix from the plan (10.12), in logical pixels.
 const _phone = Size(390, 844);
 const _foldable = Size(673, 841);
@@ -39,10 +63,12 @@ Finder _semantics(String label) => find.byWidgetPredicate(
 void main() {
   late SharedPreferences prefs;
   late ProviderContainer container;
+  late MemoryOfflineStore offlineStore;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
+    offlineStore = MemoryOfflineStore();
   });
 
   void setSize(WidgetTester tester, Size size) {
@@ -60,6 +86,9 @@ void main() {
         classListProvider.overrideWith(_NoClasses.new),
         // No page loads in these tests; the viewer shows its placeholder.
         currentWikiPageProvider.overrideWith((ref) async => null),
+        quizProvider.overrideWith((ref, key) async => _trueFalseQuiz),
+        wikiTreeProvider.overrideWith((ref, classId) async => const []),
+        offlineStoreProvider.overrideWithValue(offlineStore),
       ],
     );
     addTearDown(container.dispose);
@@ -155,6 +184,48 @@ void main() {
       await tester.pump();
       expect(container.read(compactDestinationProvider), HomeDestination.wiki);
       expect(container.read(studySelectionProvider), isNotNull);
+    });
+
+    Future<void> openQuiz(WidgetTester tester) async {
+      container.read(currentClassIdProvider.notifier).state = 'class-1';
+      await tester.pumpAndSettle();
+      container.read(studySelectionProvider.notifier).state =
+          const StudySelection(StudyKind.quiz, 'quiz-1');
+      await tester.pumpAndSettle();
+      expect(find.text('Entropy measures uncertainty.'), findsOneWidget);
+    }
+
+    testWidgets('Back asks before leaving a quiz with answers, which are kept '
+        'even when the app closes', (tester) async {
+      await pumpHome(tester, _phone);
+      await openQuiz(tester);
+
+      // Nothing answered yet: Back just closes it.
+      await back(tester);
+      expect(container.read(studySelectionProvider), isNull);
+
+      await openQuiz(tester);
+      await tester.tap(find.text('True'));
+      await tester.pumpAndSettle();
+      await back(tester);
+      expect(find.text('Leave this quiz?'), findsOneWidget);
+      await tester.tap(find.text('Keep answering'));
+      await tester.pumpAndSettle();
+      expect(container.read(studySelectionProvider), isNotNull);
+
+      await back(tester);
+      await tester.tap(find.text('Leave'));
+      await tester.pumpAndSettle();
+      expect(container.read(studySelectionProvider), isNull);
+      expect(await offlineStore.read('quiz-draft:quiz-1'), {
+        'q1': {'value': true},
+      });
+
+      // The app is closed and opened again: the answer is still there.
+      await tester.pumpWidget(const SizedBox());
+      await pumpHome(tester, _phone);
+      await openQuiz(tester);
+      expect(find.text('1 of 1 answered'), findsOneWidget);
     });
 
     testWidgets('search opens in the app bar and Back closes it', (

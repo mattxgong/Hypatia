@@ -21,6 +21,7 @@ import '../widgets/common/activity_status.dart';
 import '../widgets/sidebar/add_file_button.dart';
 import '../widgets/sidebar/class_dropdown.dart';
 import '../widgets/source_viewer/source_viewer.dart';
+import '../widgets/study/quiz_view.dart' show confirmLeaveQuiz;
 import '../widgets/wiki_viewer/wiki_viewer.dart';
 import 'home/compact_layout.dart';
 import 'home/expanded_layout.dart';
@@ -266,7 +267,15 @@ class _BackHandler extends ConsumerWidget {
     final tab = ref.watch(compactDestinationProvider);
     final sideSource = ref.watch(sideSourceProvider);
 
-    void closeStudy() => ref.read(studySelectionProvider.notifier).state = null;
+    Future<void> closeStudy() async {
+      if (selection?.kind == StudyKind.quiz &&
+          ref.read(quizInProgressProvider) &&
+          !await confirmLeaveQuiz(context)) {
+        return;
+      }
+      ref.read(studySelectionProvider.notifier).state = null;
+    }
+
     void closePage() =>
         ref.read(currentWikiPagePathProvider.notifier).state = null;
 

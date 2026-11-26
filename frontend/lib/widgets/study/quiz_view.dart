@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,7 @@ import '../../providers/class_provider.dart';
 import '../../providers/study_provider.dart';
 import '../../providers/study_sync_provider.dart';
 import '../../services/api_client.dart';
+import '../../services/offline_store.dart';
 import '../../utils/window_size.dart';
 import '../common/error_card.dart';
 import '../common/wiki_markdown.dart';
@@ -25,8 +28,36 @@ class QuizView extends ConsumerStatefulWidget {
   ConsumerState<QuizView> createState() => _QuizViewState();
 }
 
+/// Asks before Back leaves a quiz with answers not yet submitted. They're
+/// kept either way; this catches a Back made by accident.
+Future<bool> confirmLeaveQuiz(BuildContext context) async {
+  final leave = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Leave this quiz?'),
+      content: const Text(
+        "Your answers are kept, so you can carry on when you open it again. "
+        "It isn't submitted yet.",
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Keep answering'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Leave'),
+        ),
+      ],
+    ),
+  );
+  return leave ?? false;
+}
+
 /// Answers typed into each quiz, kept when the user opens a wiki page
-/// mid-quiz and comes back (they were lost with the widget before).
+/// mid-quiz and comes back (they were lost with the widget before). They're
+/// also saved to [offlineStoreProvider], so on a phone they survive the app
+/// closing.
 final _quizDraftsProvider =
     Provider.family<Map<String, Map<String, dynamic>>, String>((ref, quizId) {
       ref.keepAlive();
@@ -45,6 +76,64 @@ class _QuizViewState extends ConsumerState<QuizView> {
   int _current = 0;
   final _focusNode = FocusNode();
   final _cardKeys = <String, GlobalKey>{};
+
+  /// Answers saved earlier are read before the questions are built, since
+  /// a text answer takes its starting text only once.
+  bool _draftLoaded = false;
+  Timer? _saveDraft;
+
+  String get _draftKey => 'quiz-draft:${widget.quizId}';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDraft();
+  }
+
+  Future<void> _loadDraft() async {
+    if (_answers.isEmpty) {
+      final saved = await ref.read(offlineStoreProvider).read(_draftKey);
+      if (saved is Map<String, dynamic>) {
+        for (final MapEntry(:key, :value) in saved.entries) {
+          if (value is Map<String, dynamic>) _answers[key] = value;
+        }
+      }
+    }
+    if (!mounted) return;
+    setState(() => _draftLoaded = true);
+    _syncProgress();
+  }
+
+  /// Saves the answers a moment after the last change (typing changes them
+  /// on every key), or clears the saved copy once there are none.
+  void _scheduleDraftSave() {
+    _saveDraft?.cancel();
+    _saveDraft = Timer(const Duration(milliseconds: 400), _writeDraft);
+  }
+
+  void _writeDraft() {
+    _saveDraft?.cancel();
+    _saveDraft = null;
+    unawaited(
+      ref
+          .read(offlineStoreProvider)
+          .write(_draftKey, _answers.isEmpty ? null : Map.of(_answers)),
+    );
+  }
+
+  void _syncProgress() {
+    final inProgress =
+        _attempt == null && _answers.values.any((r) => _isAnswered(r));
+    if (ref.read(quizInProgressProvider) != inProgress) {
+      ref.read(quizInProgressProvider.notifier).state = inProgress;
+    }
+  }
+
+  @override
+  void deactivate() {
+    if (_saveDraft != null) _writeDraft();
+    super.deactivate();
+  }
 
   @override
   void dispose() {
@@ -134,6 +223,8 @@ class _QuizViewState extends ConsumerState<QuizView> {
       if (!mounted) return;
       setState(() => _attempt = attempt);
       _answers.clear(); // submitted: no draft to come back to
+      _writeDraft();
+      _syncProgress();
     } on ApiException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -170,11 +261,15 @@ class _QuizViewState extends ConsumerState<QuizView> {
     return submit ?? false;
   }
 
-  void _retake() => setState(() {
-    _answers.clear();
-    _attempt = null;
-    _current = 0;
-  });
+  void _retake() {
+    setState(() {
+      _answers.clear();
+      _attempt = null;
+      _current = 0;
+    });
+    _writeDraft();
+    _syncProgress();
+  }
 
   Future<void> _selfGrade(
     String classId,
@@ -215,6 +310,8 @@ class _QuizViewState extends ConsumerState<QuizView> {
     if (_attempt != null) return;
     final wasAnswered = _isAnswered(_answers[questionId]);
     _answers[questionId] = response;
+    _scheduleDraftSave();
+    _syncProgress();
     // Typing only matters to the rest of the quiz when a question goes from
     // blank to answered or back; rebuilding every card per keystroke is waste.
     if (!response.containsKey('text') || wasAnswered != _isAnswered(response)) {
@@ -234,6 +331,7 @@ class _QuizViewState extends ConsumerState<QuizView> {
     if (classId == null) return const SizedBox.shrink();
     final key = (classId: classId, quizId: widget.quizId);
     final quizAsync = ref.watch(quizProvider(key));
+    if (!_draftLoaded) return const Center(child: CircularProgressIndicator());
 
     return quizAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),

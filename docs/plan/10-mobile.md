@@ -739,10 +739,30 @@ no text layer (it's cheap to include, and it helps desktop users too).
     image on this laptop's CPU. These are rendered fonts, not real photos or real
     handwriting, so they show it copes with the distortions, not how it does on a phone
     photo of a real board.
-  - **Not done yet**: the 15-20 real photos, and Tesseract. Tesseract needs a system
-    install, which this run didn't do. To finish: put photos (plus optional `.txt`
-    transcriptions) in `spikes/ocr-eval/samples/real/` and run the script, with
-    Tesseract on PATH or in `TESSERACT_CMD` if comparing.
+  - **Real photos (2026-11-26):** 9 phone photos of handwritten notebook pages, all of
+    them handwriting. They are a clean shot of one cursive page, the same page blurred
+    (3 levels) and in low light (level 1), and three other pages in low light or under a
+    shadow. The pages weren't committed (`data/` and `samples/` are gitignored).
+    Transcriptions were written for the cursive page and for the neat shadowed page.
+    RapidOCR 3.10, about 1.6 s per image:
+
+    | Photo | CER | WER | Notes |
+    |---|---|---|---|
+    | Neat handwriting, shadowed | 0.07 | 0.23 | Reads almost perfectly. One line came out reversed ("mupt" for "Input"), as if read upside down |
+    | Cursive, clean | 0.12 | 0.33 | Misreads like "andered", "compeises", "feaple"; the Hindi words are dropped |
+    | Cursive, low light 1 | 0.19 | 0.38 | |
+    | Cursive, blur 1 / 2 | 0.25 / 0.21 | 0.52 / 0.54 | |
+    | Cursive, blur 3 | 1.00 | 1.00 | Nothing read. Unreadable to a person too |
+    | Other pages (low light 2/3, shadow 2) | not scored | | Read by eye: mostly right, with the same kinds of errors |
+
+    Takeaway: much better on handwriting than expected. Neat handwriting is good enough
+    for the LLM to build wiki pages from. Cursive gives the gist with a word in three
+    wrong, which an LLM summary tolerates but quoting doesn't. Printed text was only
+    tested on the 16 generated images, so a few real printed photos are still worth
+    adding. Tesseract wasn't installed; on handwriting it is generally weaker than
+    PP-OCR, so the comparison wasn't pursued. Recommendation: confirm RapidOCR.
+    W4 should turn on RapidOCR's text-direction classifier, or try 0° and 180° when
+    confidence is low, because of the reversed line.
   - Install: Apache-2.0 for code and models (models from PaddleOCR, see its
     `MODEL_LICENSES.md`), models bundled in the wheel, no download at runtime. It adds
     `opencv-python-headless` (~113 MB installed, the bulk), `shapely`, `pyclipper`,
@@ -758,8 +778,9 @@ no text layer (it's cheap to include, and it helps desktop users too).
   - Windows: a deep venv path can exceed 260 characters in `onnxruntime`'s package tree
     when long paths are off. The backend's venv path is short enough today, and the
     package is already installed there.
-- **Handwriting**: none of the local engines handle handwriting well. Set expectations in
-  the UI ("printed text works best"). A vision-LLM option for handwriting can come later.
+- **Handwriting**: better than expected with RapidOCR (see the real-photo results above):
+  neat handwriting reads well, cursive gets the gist. Say so in the UI ("printed text and
+  neat handwriting work best"). A vision-LLM option for cursive can come later.
 - **Pipeline**: correct the EXIF orientation (Pillow), downscale very large photos (for
   example to a 2500 px long edge), optionally convert to grayscale, run OCR, then write
   the markdown (`converted/<file_id>.md`) with the OCR text plus a note that it's OCR
@@ -848,6 +869,12 @@ no text layer (it's cheap to include, and it helps desktop users too).
     its baseline.
   - The phone had to be paired again after the laptop changed networks (see 10.4, which
     made W24 planned).
+  - Tabs seemed to switch while scrolling a quiz, and the app once closed. The cause was
+    Android's Back edge swipe, made by accident while dragging with the mouse: Back steps
+    from the quiz to the study list, to the Wiki tab, then out of the app. Fixed: Back from
+    a quiz with answers not yet submitted asks first ("Leave this quiz?"). Answers in
+    progress are saved to the offline store (`quiz-draft:<id>`) as they change, so they
+    survive the app closing. They're cleared on submit or Retake.
 
 ### 10.15 Notifications (local, not FCM)
 
@@ -1210,8 +1237,9 @@ lifetime (system tray), image OCR (local engine), tablets (first-class), doc loc
 
 Still open:
 
-1. **OCR engine**: provisionally RapidOCR (2026-11-01, see 10.13a). Confirm with real
-   photos before W4 ships camera capture.
+1. **OCR engine**: RapidOCR, recommended after the real-photo run (2026-11-26, see
+   10.13a). It read neat handwriting with 7% character error and cursive with 12%. Your
+   call to confirm.
 2. **Final app identifier**: keep `com.mattxgong.hypatia` permanently? Confirm before
    sharing APKs beyond your own devices (see 10.9).
 

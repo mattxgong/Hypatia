@@ -33,6 +33,10 @@ final sidebarModeProvider = StateProvider<SidebarMode>(
 /// The deck or quiz shown in the center panel; null shows the wiki viewer.
 final studySelectionProvider = StateProvider<StudySelection?>((ref) => null);
 
+/// Whether the open quiz has answers not yet submitted: Back asks before
+/// leaving it then (an edge swipe on a phone is easy to make by accident).
+final quizInProgressProvider = StateProvider<bool>((ref) => false);
+
 /// Shows a wiki page in the center panel, leaving any study view.
 void openWikiPage(WidgetRef ref, String path) {
   ref.read(currentWikiPagePathProvider.notifier).state = path;
