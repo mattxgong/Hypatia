@@ -178,6 +178,8 @@ void main() {
       ]) {
         expect(find.text(option), findsOneWidget);
       }
+      // Photos are read by OCR, so the options say what reads well.
+      expect(find.textContaining('neat handwriting'), findsNWidgets(2));
     });
 
     testWidgets('a photo taken is uploaded under a readable name', (

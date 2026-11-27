@@ -23,6 +23,8 @@ dependencies = [
     "markitdown[pdf,docx,pptx,xlsx]>=0.0.1a3,<1.0",
     "numpy<2.5",
     "faster-whisper>=1.0,<2.0",
+    "rapidocr>=3.10,<4.0",
+    "pypdfium2>=5.0,<6.0",
     "types-PyYAML>=6.0"
 ]
 

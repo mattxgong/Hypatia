@@ -8,12 +8,16 @@ class ActionMenuItem<T> {
     required this.value,
     required this.icon,
     required this.label,
+    this.detail,
     this.enabled = true,
   });
 
   final T value;
   final IconData icon;
   final String label;
+
+  /// A line under the label, for what the action needs to know.
+  final String? detail;
   final bool enabled;
 }
 
@@ -48,6 +52,7 @@ Future<T?> showActionMenu<T>(
               ListTile(
                 leading: Icon(item.icon),
                 title: Text(item.label),
+                subtitle: item.detail == null ? null : Text(item.detail!),
                 enabled: item.enabled,
                 onTap: () => Navigator.of(context).pop(item.value),
               ),
@@ -72,6 +77,7 @@ Future<T?> showActionMenu<T>(
           child: ListTile(
             leading: Icon(item.icon),
             title: Text(item.label),
+            subtitle: item.detail == null ? null : Text(item.detail!),
             dense: true,
           ),
         ),

@@ -218,6 +218,22 @@ flutter run -d windows
 
 ---
 
+## "No text could be read from this image"
+
+**Symptom**: A photo or image upload shows this error, and nothing is added to the wiki.
+
+**Cause**: Hypatia reads the text in images with local OCR (RapidOCR). It found no text it
+was confident about: the photo is blurred, too dark, or has no text (a diagram, say).
+Printed text and neat handwriting in good light read best; cursive reads with some
+mistakes.
+
+**Solution**: Take the photo again closer, in better light and in focus, then delete the
+failed upload and add the new one. A scanned PDF works the same way: pages without a text
+layer are read by OCR, and the converted text marks them. If the error instead says OCR
+isn't installed, reinstall the backend's packages (see "Backend won't start" below).
+
+---
+
 ## "No flashcards could be generated" or an empty quiz
 
 **Symptom**: Creating a deck or quiz fails with "No flashcards could be generated from the selected wiki pages" (or "No quiz questions ...").

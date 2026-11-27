@@ -838,6 +838,45 @@ no text layer (it's cheap to include, and it helps desktop users too).
 - **Docs**: if Tesseract is chosen, update `CLAUDE.md` (setup reminder next to ffmpeg),
   `scripts/setup.sh`, `docs/troubleshooting.md`, and the master plan's Assumptions.
 
+**Done (2026-11-27, W4).**
+- **Engine**: `rapidocr` 3.10 in `pyproject.toml`; the lock adds `opencv-python-headless`,
+  `shapely`, `pyclipper`, `omegaconf` and `colorlog`. `pypdfium2`, which was only there
+  through `markitdown[pdf]`, is now a direct dependency because scanned PDFs render with it.
+- **Direction classifier off.** Measured on the labelled real photos, the classifier was
+  what reversed the "Input" line, and with it off 4 of the 5 readable photos scored better:
+  the shadowed neat page went from 0.07 to 0.04 CER, low light from 0.19 to 0.15, blur 1
+  from 0.25 to 0.19, blur 2 from 0.21 to 0.17. The clean cursive page got worse, from 0.12
+  to 0.14. Generated images were unchanged. Instead, an image whose mean confidence is under 0.8 is read again at
+  180 degrees and the better reading kept. Upright pages scored 0.83 or more, the same
+  pages flipped 0.70 or less.
+- **`services/ocr.py`**: `prepare_image` (EXIF orientation, RGB, 2500 px long edge, a GIF's
+  first frame), `read_image` (one image at a time behind a lock, lines under 0.5
+  confidence dropped), and `_layout`, which joins boxes on the same row with a space and
+  starts a paragraph after a gap taller than most lines. `OCR_AVAILABLE` is the
+  availability flag; the engine loads on first use (about 1 s).
+- **Images** (`file_converter._convert_image`): the markdown is the text under a one-line
+  note that it's OCR output, and `metadata_json["ocr"]` keeps the mean confidence, line
+  count and whether it was turned. **An image with no readable text fails conversion**
+  with the reason ("No text could be read from this image. Printed text and neat
+  handwriting in good light read best."). The image stays stored and viewable, and the
+  wiki gets no empty source to write about. That replaces the plan's "store with a note";
+  the same goes for OCR missing.
+- **Scanned PDFs**: a page with under 10 visible characters from pdfminer is rendered
+  (2000 px long edge) and read by OCR, under its `**[Page N]**` marker with a note line.
+  `metadata_json["ocr_pages"]` lists those pages. Without OCR the page stays empty, as
+  before.
+- **App**: the Photos and Take a photo options say "Hypatia reads the text. Printed text
+  and neat handwriting work best." (`ActionMenuItem.detail`).
+- **Not done**: an OCR language setting. The bundled PP-OCR model reads English and
+  Chinese together; other languages need other recognition models, so it waits until
+  someone asks. No progress for long scanned PDFs (about 1-2 s a page). Tesseract wasn't
+  chosen, so setup.sh and the master plan's assumptions don't change.
+- **Tests**: `tests/test_ocr.py` (layout, EXIF and downscaling, a GIF, printed text, an
+  upside-down page, image conversion, no text, a broken file, OCR missing, a two-page
+  scanned PDF) renders its text with Pillow's bundled font, so there are no fixture files.
+  `tests/e2e/test_photo_ingest.py`: upload a photo → OCR → the text reaches the ingest
+  prompt and a page is created; a blank photo is kept with the reason.
+
 ### 10.14 Offline study cache and review queue
 
 - Keep it simple, per the "no speculative abstractions" rule. Store the snapshot of decks,
@@ -1325,7 +1364,7 @@ Still open:
 
 Resolved 2026-11-27: **OCR engine is RapidOCR**, for now. On real phone photos of
 handwritten pages it read neat handwriting with 7% character error and cursive with 12%
-(see 10.13a). A few real photos of printed pages are still worth a quick run before W4.
+(see 10.13a). A few real photos of printed pages are still worth a quick run (W4 is done).
 
 Resolved 2026-11-26: **no PWA for v1.** A web client would need web versions of what the
 native app now relies on: file storage for the offline cache and study queue, secure

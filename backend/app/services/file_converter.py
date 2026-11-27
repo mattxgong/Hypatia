@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import pypdfium2 as pdfium
 from markitdown import MarkItDown
 from markitdown._exceptions import MarkItDownException
 from pdfminer.converter import TextConverter
@@ -26,10 +27,11 @@ from pdfminer.pdffont import PDFFont
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.pdfpage import PDFPage
 from pdfminer.psexceptions import PSException
+from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.db_models import FileStatus, FileType
-from app.services import video_processor
+from app.services import ocr, video_processor
 from app.services.summary_generator import generate_document_summary, summary_path_for
 from app.services.video_processor import ProcessingResult, update_file_status
 from app.utils.logging import get_logger
@@ -117,7 +119,41 @@ class _TexAwareTextConverter(TextConverter):
         return glyph if glyph is not None else super().handle_undefined_char(font, cid)
 
 
-def _extract_pdf_text(file_path: Path) -> str:
+#: A PDF page with fewer visible characters than this has no text layer
+#: (a scan, or a photo saved as PDF), so its text is read by OCR.
+_SCANNED_PAGE_CHARS = 10
+
+#: Rendered pages for OCR are this many pixels on their long edge.
+_SCAN_RENDER_EDGE = 2000
+
+_OCR_PAGE_NOTE = "*This page's text was read by OCR and may contain mistakes.*"
+_OCR_IMAGE_NOTE = (
+    "*Text read from this image by OCR. It may contain mistakes, especially in handwriting.*"
+)
+
+
+def _ocr_pdf_pages(file_path: Path, pages: list[int]) -> dict[int, str]:
+    """OCR the given (0-based) pages of a PDF. Pages with no text are left out."""
+    texts: dict[int, str] = {}
+    pdf = pdfium.PdfDocument(file_path)
+    try:
+        for index in pages:
+            page = pdf[index]
+            try:
+                width, height = page.get_size()
+                scale = min(_SCAN_RENDER_EDGE / max(width, height, 1.0), 4.0)
+                image = page.render(scale=scale).to_pil().convert("RGB")
+            finally:
+                page.close()
+            text = ocr.read_image(image).text
+            if text:
+                texts[index] = text
+    finally:
+        pdf.close()
+    return texts
+
+
+def _extract_pdf_text(file_path: Path) -> tuple[str, list[int]]:
     """Extract reading-order prose from a PDF.
 
     MarkItDown's PDF converter guesses at borderless tables from word
@@ -125,20 +161,91 @@ def _extract_pdf_text(file_path: Path) -> str:
     drops inter-word spaces, so PDFs use pdfminer's text layout directly.
 
     Each page starts with a ``**[Page N]**`` marker so wiki citations can
-    point at the page a claim came from.
+    point at the page a claim came from. Pages without a text layer are read
+    by OCR when it's available; their numbers (1-based) are returned too.
     """
     rsrcmgr = PDFResourceManager()
     out = StringIO()
     device = _TexAwareTextConverter(rsrcmgr, out, laparams=LAParams())
+    pages: list[str] = []
     try:
         interpreter = PDFPageInterpreter(rsrcmgr, device)
         with file_path.open("rb") as fp:
-            for number, page in enumerate(PDFPage.get_pages(fp), start=1):
-                out.write(f"{PDF_PAGE_MARKER.format(number)}\n\n")
+            for page in PDFPage.get_pages(fp):
                 interpreter.process_page(page)
+                pages.append(out.getvalue())
+                out.seek(0)
+                out.truncate()
     finally:
         device.close()
-    return out.getvalue().replace("\f", "\n\n").translate(_LIGATURES).strip() + "\n"
+
+    scanned = [
+        i for i, text in enumerate(pages) if len("".join(text.split())) < _SCANNED_PAGE_CHARS
+    ]
+    read: dict[int, str] = {}
+    if scanned:
+        try:
+            read = _ocr_pdf_pages(file_path, scanned)
+        except ocr.OcrUnavailableError as exc:
+            logger.warning("pdf_ocr_skipped", file=str(file_path), error=str(exc))
+        except pdfium.PdfiumError as exc:
+            logger.warning("pdf_ocr_failed", file=str(file_path), error=str(exc))
+    for index, text in read.items():
+        pages[index] = f"{_OCR_PAGE_NOTE}\n\n{text}\n\n"
+
+    body = "".join(
+        f"{PDF_PAGE_MARKER.format(number)}\n\n{text}" for number, text in enumerate(pages, start=1)
+    )
+    markdown = body.replace("\f", "\n\n").translate(_LIGATURES).strip() + "\n"
+    return markdown, sorted(i + 1 for i in read)
+
+
+def _convert_image(file_path: Path, output_path: Path) -> ConversionResult:
+    """Read a photo's text by OCR. An image with no readable text fails, with
+    the reason, rather than giving the wiki an empty source to write about."""
+    if not ocr.OCR_AVAILABLE:
+        return ConversionResult(
+            success=False, error="OCR isn't installed, so text in images can't be read."
+        )
+    try:
+        found = ocr.read_image(ocr.prepare_image(file_path))
+    except ocr.OcrUnavailableError as exc:
+        return ConversionResult(success=False, error=str(exc))
+    except (OSError, Image.DecompressionBombError) as exc:
+        logger.warning("image_open_failed", file=str(file_path), error=str(exc))
+        return ConversionResult(success=False, error=f"The image couldn't be opened: {exc}")
+    if not found.text:
+        return ConversionResult(
+            success=False,
+            error=(
+                "No text could be read from this image. Printed text and neat handwriting "
+                "in good light read best."
+            ),
+        )
+
+    markdown_text = f"{_OCR_IMAGE_NOTE}\n\n{found.text}\n"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(markdown_text, encoding="utf-8")
+    metadata: dict[str, Any] = {
+        "source_filename": file_path.name,
+        "source_extension": file_path.suffix.lower(),
+        "title": None,
+        "word_count": len(found.text.split()),
+        "char_count": len(found.text),
+        "ocr": {
+            "confidence": round(found.confidence, 3),
+            "lines": found.lines,
+            "rotated": found.rotated,
+        },
+    }
+    logger.info(
+        "image_ocr_done",
+        file=str(file_path),
+        lines=found.lines,
+        confidence=metadata["ocr"]["confidence"],
+        rotated=found.rotated,
+    )
+    return ConversionResult(success=True, markdown_text=markdown_text, metadata=metadata)
 
 
 def convert_document(file_path: Path, output_path: Path) -> ConversionResult:
@@ -150,9 +257,10 @@ def convert_document(file_path: Path, output_path: Path) -> ConversionResult:
     :class:`ConversionResult` with ``success=False`` and no file is written.
     """
     title: str | None = None
+    ocr_pages: list[int] = []
     try:
         if file_path.suffix.lower() == ".pdf":
-            markdown_text = _extract_pdf_text(file_path)
+            markdown_text, ocr_pages = _extract_pdf_text(file_path)
         else:
             result = _get_converter().convert(file_path)
             markdown_text = result.markdown
@@ -168,6 +276,8 @@ def convert_document(file_path: Path, output_path: Path) -> ConversionResult:
         "word_count": len(markdown_text.split()),
         "char_count": len(markdown_text),
     }
+    if ocr_pages:
+        metadata["ocr_pages"] = ocr_pages
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(markdown_text, encoding="utf-8")
@@ -267,7 +377,10 @@ async def process_file(
             session, file_id, file_path, output_path, on_progress=on_progress
         )
 
-    convert = _passthrough_markdown if file_type == FileType.MARKDOWN else convert_document
+    convert = {
+        FileType.MARKDOWN: _passthrough_markdown,
+        FileType.IMAGE: _convert_image,
+    }.get(file_type, convert_document)
     try:
         # In a thread: MarkItDown and pdfminer are synchronous and can take
         # minutes on a large PDF, which would stall every request meanwhile.

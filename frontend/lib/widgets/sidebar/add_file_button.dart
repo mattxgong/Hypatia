@@ -114,11 +114,13 @@ Future<void> addSources(BuildContext context, WidgetRef ref) async {
         value: _Source.photos,
         icon: Icons.photo_library_outlined,
         label: 'Photos',
+        detail: _photoHint,
       ),
       ActionMenuItem(
         value: _Source.camera,
         icon: Icons.photo_camera_outlined,
         label: 'Take a photo',
+        detail: _photoHint,
       ),
       ActionMenuItem(
         value: _Source.recording,
@@ -156,6 +158,10 @@ Future<void> addSources(BuildContext context, WidgetRef ref) async {
       }
   }
 }
+
+/// Photos become sources through OCR on the computer.
+const _photoHint =
+    'Hypatia reads the text. Printed text and neat handwriting work best.';
 
 String _extension(String path) => path.split('.').last.toLowerCase();
 

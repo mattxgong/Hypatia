@@ -62,7 +62,11 @@ backend/            FastAPI Python backend
                       service.py (scope, staleness, export, points-weighted
                       attempt scores), mistake_review.py (/review-quiz:
                       tutoring prompt from an attempt's wrong answers)
-      file_converter.py  MarkItDown-based document-to-markdown conversion
+      file_converter.py  MarkItDown-based document-to-markdown conversion; images and
+                         scanned PDF pages (no text layer) go through ocr.py
+      ocr.py          Local OCR (RapidOCR, models in the wheel): EXIF-upright and
+                      downscaled photos, one at a time; direction classifier off,
+                      a low-confidence read is retried at 180 degrees
       video_processor.py ffmpeg + faster-whisper transcription pipeline
       storage_service.py Per-Class file storage with path-traversal-safe filenames
       summary_generator.py Heuristic source summaries (no LLM)
