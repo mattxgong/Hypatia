@@ -6,9 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/capture_provider.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/layout_provider.dart';
-import '../../providers/upload_provider.dart';
 import '../../services/capture.dart';
-import '../sidebar/add_file_button.dart' show allowedExtensions;
+import '../sidebar/add_file_button.dart' show allowedExtensions, startUpload;
 
 /// Asks which Class files shared from another app go to, then uploads them.
 /// Text (a link, a passage) is saved as a Markdown note.
@@ -64,14 +63,14 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
         ),
     ];
     if (!mounted) return;
+    if (!await startUpload(context, ref, paths, classId: classId)) {
+      if (mounted) setState(() => _adding = false);
+      return;
+    }
+    if (!mounted) return;
     // Show that Class's sources, where the upload's progress appears.
     ref.read(currentClassIdProvider.notifier).state = classId;
     showDestination(ref, HomeDestination.sources);
-    unawaited(
-      ref
-          .read(uploadProgressProvider.notifier)
-          .uploadFiles(paths, classId: classId),
-    );
     Navigator.of(context).pop();
   }
 

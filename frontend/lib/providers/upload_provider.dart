@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/api_client.dart';
+import '../services/mobile_uploads.dart';
 import 'class_provider.dart';
 import 'file_provider.dart';
 
@@ -71,7 +72,14 @@ class UploadProgressNotifier extends Notifier<UploadState> {
     );
 
     final apiClient = ref.read(apiClientProvider);
+    final keepAlive = ref.read(uploadKeepAliveProvider);
+    String describe(int done) => paths.length == 1
+        ? fileNames.first
+        : '${fileNames[done.clamp(0, fileNames.length - 1)]} '
+              '(${(done + 1).clamp(1, paths.length)} of ${paths.length})';
+    var shownPercent = -1;
     try {
+      await keepAlive.start(describe(0));
       // One request carries every file, so which file is being sent is
       // worked out from the bytes sent so far.
       final sizes = [for (final p in paths) File(p).lengthSync()];
@@ -92,6 +100,12 @@ class UploadProgressNotifier extends Notifier<UploadState> {
             filesDone: done,
             currentFileName: fileNames[done.clamp(0, fileNames.length - 1)],
           );
+          // The notification only needs whole percents.
+          final percent = sent * 100 ~/ total;
+          if (percent != shownPercent) {
+            shownPercent = percent;
+            keepAlive.update(describe(done), sent / total);
+          }
         },
         cancelToken: _cancelToken,
       );
@@ -120,6 +134,8 @@ class UploadProgressNotifier extends Notifier<UploadState> {
       // E.g. a file that can't be read. Anything else left the upload stuck
       // in "uploading" with Add Files disabled for good.
       state = state.copyWith(status: UploadStatus.error, errorMessage: '$e');
+    } finally {
+      await keepAlive.stop();
     }
   }
 

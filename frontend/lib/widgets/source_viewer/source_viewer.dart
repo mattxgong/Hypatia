@@ -9,6 +9,7 @@ import '../../models/source_file.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/file_provider.dart';
 import '../../services/api_client.dart';
+import '../../services/media_proxy.dart';
 import '../../utils/frontmatter.dart';
 import '../../utils/window_size.dart';
 import '../common/error_card.dart';
@@ -178,31 +179,45 @@ class _SourceContent extends ConsumerWidget {
     String classId,
   ) {
     final apiClient = ref.read(apiClientProvider);
+    final rawUrl = apiClient.getFileRawUrl(classId, file.id);
+    final loadsRaw = switch (file.fileType) {
+      FileType.video ||
+      FileType.audio ||
+      FileType.pdf ||
+      FileType.image => true,
+      _ => false,
+    };
+    // On a phone, players fetch through the loopback proxy, which adds the
+    // token and pins the computer's certificate.
+    final proxyAsync = loadsRaw
+        ? ref.watch(mediaProxyProvider)
+        : const AsyncData<MediaProxy?>(null);
+    if (proxyAsync.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final proxy = proxyAsync.valueOrNull;
+    final url = proxy?.localUrl(rawUrl) ?? rawUrl;
+    final headers = proxy == null
+        ? apiClient.authHeaders
+        : const <String, String>{};
 
     switch (file.fileType) {
       case FileType.video:
       case FileType.audio:
-        final rawUrl = apiClient.getFileRawUrl(classId, file.id);
         final seekSeconds = _parseSeekSeconds(request.location);
         return _MediaViewer(
-          url: rawUrl,
-          headers: apiClient.authHeaders,
+          url: url,
+          headers: headers,
           seekSeconds: seekSeconds,
           isAudio: file.fileType == FileType.audio,
         );
 
       case FileType.pdf:
-        final rawUrl = apiClient.getFileRawUrl(classId, file.id);
         final page = _parsePage(request.location);
-        return _PdfViewer(
-          url: rawUrl,
-          headers: apiClient.authHeaders,
-          initialPage: page,
-        );
+        return _PdfViewer(url: url, headers: headers, initialPage: page);
 
       case FileType.image:
-        final rawUrl = apiClient.getFileRawUrl(classId, file.id);
-        return _ImageViewer(url: rawUrl, headers: apiClient.authHeaders);
+        return _ImageViewer(url: url, headers: headers);
 
       default:
         return _TextViewer(

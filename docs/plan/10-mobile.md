@@ -400,6 +400,46 @@ work in W18.
   Android. Chunked or resumable uploads are a stretch item.
 - Consider warning before uploading large videos over cellular (`connectivity_plus`).
 
+**Done (2026-11-27, W21), except the device run.**
+- **No `background_downloader`.** It uploads through Android's WorkManager and iOS's
+  URLSession, which can't pin the computer's self-signed certificate. Its only option,
+  `Config.bypassTLSCertificateValidation`, turns checking off, is Android-only, and its
+  docs say it's for development and can't be used in release builds. That would undo
+  what pairing protects, so uploads stay in Dart, on the pinned connection.
+- **Android keeps the upload alive** with a small foreground service of our own
+  (`android/.../UploadService.kt`, channel `hypatia/upload_service`,
+  `services/mobile_uploads.dart`): an "Uploading to Hypatia" notification with the
+  file and a progress bar (updated once per whole percent), which keeps the process
+  running in the background, and a partial wake lock (3 hours at most) so a locked phone
+  keeps sending. Type `dataSync`; Android 15's 6-hour daily limit stops it via
+  `onTimeout`. A stop that arrives before the service has started waits until it has,
+  since stopping a foreground service before `startForeground` can crash. If Android
+  kills the app anyway, the upload is lost and Retry starts it again. No plugin was
+  added for this. iOS still pauses an upload a little after the app leaves the screen;
+  that's for the iOS step.
+- **Mobile data**: `startUpload` (in `add_file_button.dart`) is the one way phone
+  uploads start (picked files, photos, recordings, shares). At 50 MB or more on mobile
+  data without Wi-Fi (`connectivity_plus`; Tailscale shows up beside the real network),
+  it asks "Upload over mobile data? This is 320 MB, and the phone isn't on Wi-Fi."
+  Saying no to a share leaves its dialog open.
+- **Progress**: the top status strip shows "Uploading Lecture 3.mp4 · 42%" on every
+  layout, so a phone sees it from any tab, not only Sources.
+- **Opening sources on a phone** (the three pinning gaps from W16):
+  `services/media_proxy.dart` is a small HTTP server on 127.0.0.1 with a random token in
+  the path. The video player, PDF viewer and image loader on a phone fetch from it, and
+  it forwards GET/HEAD (with Range) to the computer over a pinned client with the
+  device token. libmpv's own TLS, pdfrx's downloader and the image loader's shared
+  client no longer need to trust the certificate, and a new pairing gets a new client.
+  Seeking works because the backend's `FileResponse` answers Range requests. Requests
+  without the token get 404; an unreachable computer, 502.
+- **Tests**: `test/mobile_uploads_test.dart` covers the keep-alive calls (including on
+  failure), size wording, the mobile-data question (no, yes, small file, Wi-Fi), the
+  status strip, and the proxy against a local server (token, Range, 404, 502).
+- **Still to try on a device**: a large upload with the screen locked and the app in
+  the background, the notification, the mobile-data question on real cellular, and
+  video, PDF and image sources opening from the phone.
+- **Not done**: chunked or resumable uploads (the stretch item).
+
 ### 10.8 Contract and tests
 
 - Update `docs/api-contract.yaml` and `schemas.py` (devices, pairing, auth errors, review fields).
@@ -545,7 +585,8 @@ work in W18.
   - pdfrx's downloader hasn't been checked.
   - Flutter's image loader keeps one shared `HttpClient`, so after re-pairing with a
     different computer, images need an app restart.
-  - All three belong with W20/W21, where sources open on a phone.
+  - All three belong with W20/W21, where sources open on a phone. Fixed in W21 by a
+    loopback proxy (see 10.7).
 
 **Done (2026-11-02, W17: pairing UI).**
 - `PairingScreen` (`widgets/remote/pairing_screen.dart`) replaces the unpaired and

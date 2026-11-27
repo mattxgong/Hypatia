@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import '../../providers/capture_provider.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/upload_provider.dart';
 import '../../services/capture.dart';
+import '../../services/mobile_uploads.dart';
 import '../../utils/platform.dart';
 import '../capture/record_screen.dart';
 import '../common/action_menu.dart';
@@ -187,7 +189,55 @@ Future<void> _uploadCaptured(
   final staged = [
     for (final (path, name) in supported) await stageForUpload(path, name),
   ];
-  unawaited(ref.read(uploadProgressProvider.notifier).uploadFiles(staged));
+  if (context.mounted) await startUpload(context, ref, staged);
+}
+
+/// Starts uploading [paths] to [classId] (the open Class by default). A large
+/// upload on mobile data asks first. Returns false if the user said no.
+Future<bool> startUpload(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> paths, {
+  String? classId,
+}) async {
+  var total = 0;
+  for (final path in paths) {
+    try {
+      total += File(path).lengthSync();
+    } on FileSystemException {
+      // The upload reports a file it can't read.
+    }
+  }
+  if (total >= mobileDataWarningBytes &&
+      await ref.read(onMobileDataProvider)()) {
+    if (!context.mounted) return false;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Upload over mobile data?'),
+        content: Text(
+          "This is ${formatBytes(total)}, and the phone isn't on Wi-Fi.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Upload'),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return false;
+  }
+  unawaited(
+    ref
+        .read(uploadProgressProvider.notifier)
+        .uploadFiles(paths, classId: classId),
+  );
+  return true;
 }
 
 Future<void> pickAndUploadFiles(BuildContext context, WidgetRef ref) async {
@@ -206,9 +256,8 @@ Future<void> pickAndUploadFiles(BuildContext context, WidgetRef ref) async {
       .map((PlatformFile file) => file.path!)
       .toList();
 
-  if (paths.isEmpty) return;
-
-  unawaited(ref.read(uploadProgressProvider.notifier).uploadFiles(paths));
+  if (paths.isEmpty || !context.mounted) return;
+  await startUpload(context, ref, paths);
 }
 
 class _UploadProgressIndicator extends StatelessWidget {

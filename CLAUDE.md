@@ -119,6 +119,10 @@ frontend/            Flutter application
                               reminders (a no-op on desktop and in tests)
       capture.dart            Phone side: photos and camera (image_picker), lecture
                               recording (record), friendly names for captured uploads
+      mobile_uploads.dart     Phone side: keeps uploads alive (Android UploadService:
+                              foreground service + wake lock), mobile-data check
+      media_proxy.dart        Phone side: loopback proxy so the video player, PDF viewer
+                              and image loader reach the computer over the pinned client
     utils/
       platform.dart      isDesktop
       window_size.dart   WindowSizeClass (compact < 600 <= medium < 840 <= expanded), from the window
@@ -144,6 +148,8 @@ frontend/            Flutter application
                        compileSdk is 37 for the app and, via android/build.gradle.kts,
                        for every plugin (some still declare older SDKs). AGP 9.1.0,
                        Gradle 9.3.1, core library desugaring on (local notifications).
+                       UploadService.kt + a channel in MainActivity.kt keep uploads
+                       running in the background (see mobile_uploads.dart).
                        After a plugin change, `flutter clean` if Android builds fail
                        oddly: stale output caused a false "plugin class not found"
 
