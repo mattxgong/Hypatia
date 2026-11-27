@@ -396,7 +396,9 @@ are persisted via `backend/app/services/settings_store.py` to
 ## Testing and quality checks
 
 These are exactly the checks CI runs (`.github/workflows/ci.yml`); run them
-locally before committing:
+locally before committing. CI pins Flutter (`flutter-version` in `ci.yml` and
+`build-desktop.yml`) to the version used locally, currently 3.44.9, because the
+formatter and analyzer change between releases. Upgrade both together.
 
 ```bash
 # Backend (from backend/, with .venv active or using .venv's python directly)

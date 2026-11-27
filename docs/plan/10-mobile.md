@@ -451,9 +451,16 @@ work in W18.
   (0.8.x) assumes the app uses Flutter's built-in Kotlin. A try with 0.8.4 kept the
   warning and failed to build (`DesktopDropPlugin` not found), so it was reverted. The
   next day 0.6.1 failed the same way until `flutter clean`, so that failure was most
-  likely stale build output, not 0.8.4. To do, before W22: upgrade Flutter to match CI
-  (3.47), move the app to built-in Kotlin if needed, then try `desktop_drop` 0.9.x
-  after a `flutter clean`.
+  likely stale build output, not 0.8.4. To do, before W22: the Flutter upgrade below,
+  then built-in Kotlin if needed, then `desktop_drop` 0.9.x after a `flutter clean`.
+- **CI pinned to Flutter 3.44.9 (2026-11-27).** CI used `channel: stable`, which moved to
+  3.50.1 and failed with no code change: it needs Android Gradle Plugin 9.1.1 or later
+  (we use 9.1.0) and wants Gradle 9.5, and it deprecates `package:flutter/material.dart`
+  for the separate `material_ui` package, which `flutter analyze` reports in every file.
+  The earlier `dart format` mismatch had the same cause. CI now runs the version used
+  locally. **To do, before W22: upgrade Flutter** locally and in the workflows together:
+  AGP and Gradle, the `material_ui` imports, the formatter's changes, and the KGP item
+  above.
 - **Toolchain (2026-11-27, W19):** Android Gradle Plugin 9.0.1 → 9.1.0 and Gradle 9.1.0 →
   9.3.1. `flutter_local_notifications` 23 needs `androidx.core` 1.19, which needs AGP 9.1,
   which needs Gradle 9.3.1. The debug APK builds.
