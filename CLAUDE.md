@@ -113,6 +113,8 @@ frontend/            Flutter application
       quiz_grading.dart       Grades quizzes on the phone offline, following grading.py
       study_notifications.dart  Phone side: flutter_local_notifications for study
                               reminders (a no-op on desktop and in tests)
+      capture.dart            Phone side: photos and camera (image_picker), lecture
+                              recording (record), friendly names for captured uploads
     utils/
       platform.dart      isDesktop
       window_size.dart   WindowSizeClass (compact < 600 <= medium < 840 <= expanded), from the window
@@ -129,6 +131,8 @@ frontend/            Flutter application
                        banner, pause polling in the background, reconnect on resume,
                       "Your computer" dialog. pairing_screen.dart (phone): pair by
                       QR scan, or typed address + code with a fingerprint check
+      capture/         Phone capture: record_screen.dart (record a lecture),
+                       share_dialog.dart (files shared from another app: pick a Class)
       common/          Shared widgets (error_card.dart; activity_status.dart: top-bar
                        status strip + file finished/failed notices; pane_divider.dart;
                        action_menu.dart: menu, or bottom sheet on a phone)

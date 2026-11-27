@@ -715,6 +715,45 @@ and Back handling, and builds one of `screens/home/{compact,medium,expanded}_lay
   `receive_sharing_intent`). On iOS this needs a Share Extension target and an **App Group**.
   That's the only place an App Group is needed.
 
+**Done (2026-11-27, W20), except the device run.**
+- **Add Files on a phone or tablet** opens a menu (a bottom sheet on a phone): Choose files,
+  Photos, Take a photo, Record a lecture. The chat panel's "Add files" opens the same menu.
+  The desktop still goes straight to the file picker.
+- **Photos and camera** (`image_picker`): JPEG at most 2500 px on the long edge, quality
+  90. They're uploaded as "Photo 2026-11-27 14.03.05.jpg", numbered " (2)" when several are
+  picked at once. File names must be unique per Class, and the plugins' own names mean
+  nothing. A format the desktop can't read (HEIC, say) is skipped, with a message. Photos
+  only become useful text once W4 adds OCR.
+- **Recording** (`record`, `widgets/capture/record_screen.dart`): mono AAC `.m4a` at 64
+  kbit/s, about 30 MB an hour. It has a timer that leaves out pauses, a level meter,
+  Pause/Resume, and Stop and add, which uploads "Recording … .m4a" for the desktop to
+  transcribe. Leaving mid-recording asks before discarding. Without the microphone it
+  explains instead.
+  - Android: `record` has no foreground service, and Android silences a backgrounded
+    app's microphone, so the screen stays on while recording (`wakelock_plus`) and the
+    screen says so. A microphone foreground service would let the screen lock; later.
+  - iOS: `UIBackgroundModes` `audio` lets recording go on with the screen locked.
+- **Share to Hypatia (Android):** `receive_sharing_intent`, with `SEND` and `SEND_MULTIPLE`
+  for any type. The activity is now `singleTask`, so a share opens the running app rather
+  than a second copy in the sharing app's task.
+  - A dialog lists what came, says which files Hypatia can't read, and asks for the Class
+    (the open one by default).
+  - Shared text and links are saved as "Shared note … .md". Hypatia doesn't fetch web
+    pages, so a bare link stays a link.
+  - The upload goes to the chosen Class, which then opens on Sources to show progress.
+  - Shares that launch the app wait as a flag until the home screen is built.
+  - iOS has no Share Extension yet (it needs an App Group; see §6.5).
+- iOS `Info.plist`: microphone and photo library descriptions; the camera description now
+  covers photos too.
+- **Tested:**
+  - the menu's choices
+  - a photo taken, several photos with numbering, and a HEIC skipped
+  - recording with pause, discarding mid-recording, and the microphone refused
+  - a share going to another Class with a note and an unreadable file
+  - a share arriving while the app is open
+- **Not yet tried on a device:** the photo picker, the camera, a real recording (and
+  whether the screen-on approach holds up for an hour), and sharing from another app.
+
 ### 10.13a Local OCR in ingestion (backend, decided 2026-10-19)
 
 Without OCR, a photographed page becomes an almost empty source. Add a local OCR step to

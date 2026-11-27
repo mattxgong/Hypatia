@@ -152,7 +152,7 @@ class _ChatBody extends ConsumerWidget {
       onAsk: () => ref.read(chatInputFocusRequestProvider.notifier).state++,
       onSummarize: () =>
           ref.read(chatInputProvider.notifier).state = '/summarize ',
-      onAddFiles: () => pickAndUploadFiles(context, ref),
+      onAddFiles: () => addSources(context, ref),
     );
   }
 }

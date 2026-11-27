@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:frontend/models/hypatia_class.dart';
 import 'package:frontend/models/study.dart';
+import 'package:frontend/providers/capture_provider.dart';
 import 'package:frontend/providers/class_provider.dart';
 import 'package:frontend/providers/layout_provider.dart';
 import 'package:frontend/providers/search_provider.dart';
@@ -250,6 +251,23 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(container.read(compactDestinationProvider), HomeDestination.study);
+    });
+
+    testWidgets('something shared from another app asks where it goes', (
+      tester,
+    ) async {
+      await pumpHome(tester, _phone);
+      container.read(pendingShareProvider.notifier).state = const [
+        SharedItem.text('https://example.com/notes'),
+      ];
+      await tester.pumpAndSettle();
+      expect(find.text('Add to Hypatia'), findsOneWidget);
+      // No classes in this test.
+      expect(
+        find.text('Create a class first, then share again.'),
+        findsOneWidget,
+      );
+      expect(container.read(pendingShareProvider), isNull);
     });
 
     testWidgets('search opens in the app bar and Back closes it', (

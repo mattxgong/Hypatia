@@ -53,8 +53,16 @@
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Hypatia records lectures for your class, to be transcribed on your computer.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Hypatia adds photos of slides, boards and handouts to your class.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Hypatia uses the camera to scan the pairing code shown by Hypatia on your computer.</string>
+	<string>Hypatia uses the camera to scan the pairing code on your computer and to photograph slides, boards and handouts for your class.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Hypatia connects to Hypatia on your computer over your local network.</string>
 	<key>UISupportedInterfaceOrientations</key>

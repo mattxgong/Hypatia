@@ -48,15 +48,19 @@ class UploadState {
 class UploadProgressNotifier extends Notifier<UploadState> {
   CancelToken? _cancelToken;
   List<String>? _lastPaths;
+  String? _lastClassId;
 
   @override
   UploadState build() => const UploadState();
 
-  Future<void> uploadFiles(List<String> paths) async {
-    final classId = ref.read(currentClassIdProvider);
+  /// Uploads to [classId], or to the open Class (files shared from another
+  /// app may go elsewhere).
+  Future<void> uploadFiles(List<String> paths, {String? classId}) async {
+    classId ??= ref.read(currentClassIdProvider);
     if (classId == null || paths.isEmpty) return;
 
     _lastPaths = paths;
+    _lastClassId = classId;
     _cancelToken = CancelToken();
     final fileNames = paths.map((p) => p.split(RegExp(r'[/\\]')).last).toList();
 
@@ -128,7 +132,7 @@ class UploadProgressNotifier extends Notifier<UploadState> {
   void retry() {
     final paths = _lastPaths;
     if (paths != null && paths.isNotEmpty) {
-      uploadFiles(paths);
+      uploadFiles(paths, classId: _lastClassId);
     }
   }
 

@@ -5,8 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/theme.dart';
+import '../../providers/capture_provider.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/upload_provider.dart';
+import '../../services/capture.dart';
+import '../../utils/platform.dart';
+import '../capture/record_screen.dart';
+import '../common/action_menu.dart';
 
 const allowedExtensions = [
   'pdf',
@@ -27,6 +32,7 @@ const allowedExtensions = [
   'jpg',
   'jpeg',
   'gif',
+  'webp',
 ];
 
 class AddFileButton extends ConsumerWidget {
@@ -75,7 +81,7 @@ class AddFileButton extends ConsumerWidget {
           child: FilledButton.icon(
             onPressed: uploadState.status == UploadStatus.uploading
                 ? null
-                : () => pickAndUploadFiles(context, ref),
+                : () => addSources(context, ref),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('Add Files'),
           ),
@@ -83,6 +89,99 @@ class AddFileButton extends ConsumerWidget {
       ],
     );
   }
+}
+
+enum _Source { files, photos, camera, recording }
+
+/// Adds sources to the open Class. The desktop picks files; a phone or tablet
+/// can also add photos, take one, or record a lecture.
+Future<void> addSources(BuildContext context, WidgetRef ref) async {
+  if (isDesktop) return pickAndUploadFiles(context, ref);
+  final box = context.findRenderObject() as RenderBox?;
+  final source = await showActionMenu<_Source>(
+    context,
+    title: 'Add to this class',
+    position: box == null
+        ? Offset.zero
+        : box.localToGlobal(box.size.center(Offset.zero)),
+    items: const [
+      ActionMenuItem(
+        value: _Source.files,
+        icon: Icons.attach_file,
+        label: 'Choose files',
+      ),
+      ActionMenuItem(
+        value: _Source.photos,
+        icon: Icons.photo_library_outlined,
+        label: 'Photos',
+      ),
+      ActionMenuItem(
+        value: _Source.camera,
+        icon: Icons.photo_camera_outlined,
+        label: 'Take a photo',
+      ),
+      ActionMenuItem(
+        value: _Source.recording,
+        icon: Icons.mic_none,
+        label: 'Record a lecture',
+      ),
+    ],
+  );
+  if (source == null || !context.mounted) return;
+  final capture = ref.read(mediaCaptureProvider);
+  final now = DateTime.now();
+  switch (source) {
+    case _Source.files:
+      await pickAndUploadFiles(context, ref);
+    case _Source.photos:
+      final photos = await capture.pickPhotos();
+      if (!context.mounted) return;
+      await _uploadCaptured(context, ref, [
+        for (final (i, path) in photos.indexed)
+          (path, captureName('Photo', now, _extension(path), number: i + 1)),
+      ]);
+    case _Source.camera:
+      final photo = await capture.takePhoto();
+      if (photo != null && context.mounted) {
+        await _uploadCaptured(context, ref, [
+          (photo, captureName('Photo', now, _extension(photo))),
+        ]);
+      }
+    case _Source.recording:
+      final recording = await recordLecture(context);
+      if (recording != null && context.mounted) {
+        await _uploadCaptured(context, ref, [
+          (recording, captureName('Recording', now, 'm4a')),
+        ]);
+      }
+  }
+}
+
+String _extension(String path) => path.split('.').last.toLowerCase();
+
+/// Renames captured files and uploads them; a format the desktop can't read
+/// (HEIC, say) is reported instead.
+Future<void> _uploadCaptured(
+  BuildContext context,
+  WidgetRef ref,
+  List<(String path, String name)> files,
+) async {
+  final supported = [
+    for (final f in files)
+      if (allowedExtensions.contains(_extension(f.$2))) f,
+  ];
+  if (supported.length < files.length && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Skipped a photo in a format Hypatia can't read."),
+      ),
+    );
+  }
+  if (supported.isEmpty) return;
+  final staged = [
+    for (final (path, name) in supported) await stageForUpload(path, name),
+  ];
+  unawaited(ref.read(uploadProgressProvider.notifier).uploadFiles(staged));
 }
 
 Future<void> pickAndUploadFiles(BuildContext context, WidgetRef ref) async {

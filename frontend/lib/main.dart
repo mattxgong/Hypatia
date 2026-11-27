@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'providers/backend_provider.dart';
+import 'providers/capture_provider.dart';
 import 'providers/connection_provider.dart';
 import 'providers/theme_provider.dart';
 import 'services/backend_launcher.dart';
@@ -77,6 +79,22 @@ Future<void> main() async {
     onTap: () =>
         container.read(openStudyRequestedProvider.notifier).state = true,
   );
+  // Share to Hypatia (Android; iOS would need a Share Extension).
+  if (Platform.isAndroid) {
+    void received(List<SharedMediaFile> media) {
+      if (media.isEmpty) return;
+      container.read(pendingShareProvider.notifier).state = [
+        for (final m in media)
+          m.type == SharedMediaType.text || m.type == SharedMediaType.url
+              ? SharedItem.text(m.path)
+              : SharedItem.file(m.path),
+      ];
+      unawaited(ReceiveSharingIntent.instance.reset());
+    }
+
+    ReceiveSharingIntent.instance.getMediaStream().listen(received);
+    received(await ReceiveSharingIntent.instance.getInitialMedia());
+  }
   // Subscribe to the launcher before it starts so no status or log line is
   // missed.
   container.read(backendStatusProvider);

@@ -10,6 +10,7 @@ import '../providers/chat_provider.dart';
 import '../providers/class_provider.dart';
 import '../providers/layout_provider.dart';
 import '../providers/search_provider.dart';
+import '../providers/capture_provider.dart';
 import '../providers/study_provider.dart';
 import '../services/study_notifications.dart';
 import '../providers/theme_provider.dart';
@@ -21,6 +22,7 @@ import '../utils/window_size.dart';
 import '../widgets/common/activity_status.dart';
 import '../widgets/sidebar/add_file_button.dart';
 import '../widgets/sidebar/class_dropdown.dart';
+import '../widgets/capture/share_dialog.dart';
 import '../widgets/source_viewer/source_viewer.dart';
 import '../widgets/study/quiz_view.dart' show confirmLeaveQuiz;
 import '../widgets/wiki_viewer/wiki_viewer.dart';
@@ -94,6 +96,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ref.read(openStudyRequestedProvider.notifier).state = false;
         ref.read(sidebarModeProvider.notifier).state = SidebarMode.study;
         showDestination(ref, HomeDestination.study);
+      });
+    }
+    // Files shared from another app, possibly the share that launched it.
+    if (ref.watch(pendingShareProvider) case final shared?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || ref.read(pendingShareProvider) != shared) return;
+        ref.read(pendingShareProvider.notifier).state = null;
+        showShareDialog(context, shared);
       });
     }
     ref.listen(chatRevealRequestProvider, (_, _) {
