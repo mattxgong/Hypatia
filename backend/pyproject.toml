@@ -25,6 +25,7 @@ dependencies = [
     "faster-whisper>=1.0,<2.0",
     "rapidocr>=3.10,<4.0",
     "pypdfium2>=5.0,<6.0",
+    "zeroconf>=0.150,<1.0",
     "types-PyYAML>=6.0"
 ]
 

@@ -70,6 +70,7 @@ dependencies:
   receive_sharing_intent: ^1.9.0
   wakelock_plus: ^1.7.0
   connectivity_plus: ^7.3.1
+  multicast_dns: ^0.3.3+1
 
 dev_dependencies:
   flutter_test:

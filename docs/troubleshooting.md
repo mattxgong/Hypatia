@@ -305,6 +305,8 @@ isn't installed, reinstall the backend's packages (see "Backend won't start" bel
 
 **Solution**: Allow it on **Private networks** only. Never allow it on public networks such as café or campus Wi-Fi; use Tailscale there instead. If you dismissed the prompt, allow Python in **Windows Security > Firewall & network protection > Allow an app through firewall**, for Private networks only. Mark your home network as Private in its Wi-Fi properties. The phone and the computer must be on the same network, or on the same tailnet with the Tailscale app connected on the phone. If another program uses port 8765, the backend won't start with remote access on; free the port or turn remote access off.
 
+**After the computer changes networks**: the phone first tries the addresses it knows, then looks for the computer on its current network (mDNS, `_hypatia._tcp`) and connects if the certificate matches the one it paired with. Some networks block that (many campus and office networks, and guest Wi-Fi), and so does a firewall that blocks UDP port 5353 for Python. Then use Tailscale, or tap **Pair again** on the phone. Every connection also teaches the phone the computer's current addresses, so turning Tailscale on later needs no new pairing.
+
 ---
 
 ## Hypatia keeps running after closing the window

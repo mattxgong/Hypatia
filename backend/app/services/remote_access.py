@@ -121,6 +121,11 @@ def _tailscale_status() -> tuple[list[str], str | None]:
     return ips, name
 
 
+def lan_addresses() -> list[str]:
+    """This computer's LAN IPv4 addresses (not Tailscale's), for mDNS."""
+    return [a for a in _interface_addresses() if ipaddress.ip_address(a) not in _TAILSCALE_NET]
+
+
 def pairing_urls(port: int) -> list[str]:
     """Where a phone can reach this computer, LAN first (fastest), then Tailscale."""
     addresses = _interface_addresses()

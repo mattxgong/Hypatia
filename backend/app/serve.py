@@ -19,7 +19,8 @@ from collections.abc import Generator
 import uvicorn
 
 from app.config import settings
-from app.services.remote_access import ensure_certificate
+from app.services.discovery import Advertiser
+from app.services.remote_access import ensure_certificate, fingerprint
 
 
 class _FollowerServer(uvicorn.Server):
@@ -30,15 +31,23 @@ class _FollowerServer(uvicorn.Server):
         yield
 
 
-async def _serve(local: uvicorn.Server, remote: uvicorn.Server) -> None:
+async def _serve(
+    local: uvicorn.Server, remote: uvicorn.Server, advertiser: Advertiser | None = None
+) -> None:
     main = asyncio.create_task(local.serve())
     # Phones wait until startup (migrations, recovery) has finished.
     while not local.started and not main.done():
         await asyncio.sleep(0.05)
     follower = asyncio.create_task(remote.serve()) if local.started else None
+    advertising = advertiser if follower is not None else None
+    if advertising is not None:
+        # Lets a phone find this computer after its address changes (10.4).
+        await advertising.start()
     try:
         await main
     finally:
+        if advertising is not None:
+            await advertising.stop()
         if follower is not None:
             remote.should_exit = True
             await follower
@@ -67,7 +76,7 @@ def main() -> None:
             lifespan="off",
         )
     )
-    asyncio.run(_serve(local, remote))
+    asyncio.run(_serve(local, remote, Advertiser(args.remote_port, fingerprint(cert))))
 
 
 if __name__ == "__main__":

@@ -118,6 +118,8 @@ idna==3.18
     #   httpx
     #   httpx2
     #   requests
+ifaddr==0.2.0
+    # via zeroconf
 importlib-metadata==9.0.1 ; python_full_version < '3.12'
     # via keyring
 iniconfig==2.3.0
@@ -350,5 +352,7 @@ websockets==17.0.1
     # via uvicorn
 xlsxwriter==3.2.9
     # via python-pptx
+zeroconf==0.154.0
+    # via hypatia-backend (pyproject.toml)
 zipp==4.1.0 ; python_full_version < '3.12'
     # via importlib-metadata

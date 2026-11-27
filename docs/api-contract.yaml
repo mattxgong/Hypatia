@@ -784,6 +784,28 @@ paths:
         "403":
           description: Called with a device token (LOCAL_CLIENT_REQUIRED)
 
+  /api/devices/addresses:
+    get:
+      summary: This computer's current addresses (for a paired phone)
+      description: >-
+        Where phones can reach this computer now, LAN first, then Tailscale.
+        Phones fetch it on each connection, so addresses gained or lost (a new
+        network, Tailscale turned on) reach them without pairing again. Empty
+        while remote access is off. When none of a phone's stored addresses
+        answer, it looks for the mDNS service `_hypatia._tcp`, whose TXT
+        record `fp` holds the first 16 hex characters of the certificate's
+        SHA-256, and still pins the whole certificate.
+      operationId: getDeviceAddresses
+      responses:
+        "200":
+          description: Addresses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceAddressesRead"
+        "401":
+          description: Missing or invalid token (AUTH_INVALID)
+
   /api/devices/pair:
     post:
       summary: Pair a device with a code
@@ -1682,6 +1704,15 @@ components:
           type: string
           nullable: true
       required: [enabled, port, urls, cert_sha256]
+
+    DeviceAddressesRead:
+      type: object
+      properties:
+        urls:
+          type: array
+          items:
+            type: string
+      required: [urls]
 
     PairRequest:
       type: object

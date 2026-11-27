@@ -350,6 +350,44 @@ address to fall back to. A laptop that moves between networks is the normal case
 - Android: needs `CHANGE_WIFI_MULTICAST_STATE` and a multicast lock while browsing. iOS:
   `NSBonjourServices` with `_hypatia._tcp`, plus the existing local network prompt.
 
+**Done (2026-11-27, W24), except the device run.**
+- **Computer** (`services/discovery.py`, started by `serve.py` once the phone listener is
+  up): advertises `Hypatia on <host>._hypatia._tcp.local.` with `zeroconf`, IPv4 only,
+  the HTTPS port, the LAN addresses (not Tailscale's), and TXT `fp` (the first 16 hex
+  characters of the certificate's SHA-256) and `v=1`. It re-checks the addresses every
+  30 s and updates the record when they change. No multicast (some VPNs, locked-down
+  networks) only logs a warning. `zeroconf` is LGPL-2.1, used unmodified as a pip
+  dependency (the packaged app installs backend packages on first run; nothing is
+  vendored), alongside its MIT `ifaddr`.
+- **`GET /api/devices/addresses`** (any authenticated client): the computer's current
+  URLs. The phone fetches it after every connection and keeps the computer's list, plus
+  any typed host name (the computer can't know it) and the address in use. Old LAN
+  addresses go, so a phone doesn't wait on each of them.
+- **Phone** (`services/desktop_discovery.dart`): when none of the stored addresses
+  answer, it browses with `multicast_dns` (pure Dart, no plugin) for 3 s, keeps the
+  advertisers whose `fp` matches, and tries their addresses with the usual pinned check,
+  so a copied ID gets nowhere. A found address that works is saved and tried first.
+  Android holds a multicast lock (`CHANGE_WIFI_MULTICAST_STATE`, channel
+  `hypatia/multicast` in `MainActivity.kt`) while browsing. Interfaces that can't join
+  the mDNS group (a VPN tunnel, a virtual adapter) are skipped, since one would make the
+  whole lookup fail; Windows also needed `reusePort` off.
+- **Unreachable screen**: says Hypatia looked on this network, suggests a different
+  network as the likely cause, and has **Pair again** (opens pairing, with Back).
+- **Checked live on this laptop's Wi-Fi**: the backend's advertiser was found by
+  zeroconf's own browser and by `discoverDesktop` (three runs in a row); a different
+  fingerprint found nothing.
+- **iOS: not working yet.** Raw multicast sockets need the
+  `com.apple.developer.networking.multicast` entitlement, which a free account can't
+  get, so discovery finds nothing there (harmlessly). It would need Apple's Bonjour
+  browser (`NWBrowser`) and `NSBonjourServices`; that's for the iOS step. The address
+  refresh works on iOS.
+- **Tests**: `tests/test_discovery.py` (the record, following address changes, no
+  multicast), `test_remote_access.py` (the addresses endpoint; advertising starts and
+  stops with the phone listener, never after a failed startup), and in
+  `test/connection_test.dart`: found on a new network, a found address failing the
+  pin, learning a gained address while keeping a typed name, and Pair again.
+- **Still to try on a device**: move the laptop to another Wi-Fi and open the app.
+
 ### 10.5 Make chat resilient to disconnects (bug)
 
 **Done (2026-10-28).** The v0.3.0 review fixes already kept commands running after a
@@ -1075,7 +1113,8 @@ no text layer (it's cheap to include, and it helps desktop users too).
 - `NSLocalNetworkUsageDescription`: required. iOS 14+ shows a local-network prompt the first
   time the app contacts a LAN address. If the user denies it, connections fail silently,
   so detect that and explain it.
-- `NSBonjourServices` (`_hypatia._tcp`) only if mDNS discovery (10.4) ships.
+- `NSBonjourServices` (`_hypatia._tcp`), with an `NWBrowser` discovery: mDNS (10.4) shipped
+  for Android with raw sockets, which iOS allows only with a multicast entitlement.
 - `NSAppTransportSecurity` > `NSAllowsLocalNetworking = true` for LAN HTTP. Don't use
   `NSAllowsArbitraryLoads`.
 - `NSCameraUsageDescription` (QR scanning and photos), `NSPhotoLibraryUsageDescription`,

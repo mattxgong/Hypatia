@@ -39,7 +39,8 @@ backend/            FastAPI Python backend
       chat.py         WebSocket chat with /ask, /summarize, /remove, /lint, /rebuild, /export,
                       /flashcards, /quiz, /review-quiz
       classes.py      Class CRUD endpoints
-      devices.py      Device pairing (codes, pair), list and revoke paired devices
+      devices.py      Device pairing (codes, pair), list and revoke paired devices,
+                      the computer's current addresses for phones
       files.py        File upload and listing
       settings.py     Settings get/put and usage stats
       study.py        Flashcard decks, SM-2 review, practice quizzes, deck export
@@ -49,6 +50,8 @@ backend/            FastAPI Python backend
       credential_store.py  Platform-native credential storage (keyring → file fallback)
       device_auth.py  Pairing codes (in memory) and device token checks
       remote_access.py  Self-signed cert (pinned by phones), LAN/Tailscale pairing URLs
+      discovery.py    mDNS advertising of `_hypatia._tcp` while remote access is on
+                      (zeroconf; TXT `fp` = first 16 hex of the cert SHA-256)
       settings_store.py    Persistent non-secret settings (settings.json in data_dir)
       wiki_store.py   DB-is-truth helpers: per-Class operation lock, index from rows,
                       mirror_to_disk (rewrites wiki files + git commit), log.md
@@ -123,6 +126,8 @@ frontend/            Flutter application
                               foreground service + wake lock), mobile-data check
       media_proxy.dart        Phone side: loopback proxy so the video player, PDF viewer
                               and image loader reach the computer over the pinned client
+      desktop_discovery.dart  Phone side: finds the paired computer with mDNS when no
+                              stored address answers (multicast_dns, Android multicast lock)
     utils/
       platform.dart      isDesktop
       window_size.dart   WindowSizeClass (compact < 600 <= medium < 840 <= expanded), from the window

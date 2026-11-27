@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 /// What the desktop's pairing QR carries: where to connect, the single-use
 /// code, and the SHA-256 of the certificate to pin.
@@ -116,14 +117,35 @@ class PairedDesktop {
       if (url != lastUrl) url,
   ];
 
-  PairedDesktop withLastUrl(String url) => PairedDesktop(
-    urls: urls,
-    token: token,
-    certSha256: certSha256,
-    deviceId: deviceId,
-    deviceName: deviceName,
-    lastUrl: url,
-  );
+  /// [url] worked: it's tried first next time, and kept if it's new (found
+  /// on the network after the computer's address changed).
+  PairedDesktop withLastUrl(String url) =>
+      _with(urls: urls.contains(url) ? urls : [url, ...urls], lastUrl: url);
+
+  /// The computer's addresses as it lists them now. Addresses it no longer
+  /// has are dropped, so a phone doesn't wait on each of them; a host name
+  /// typed when pairing (one the computer can't know) and the address in use
+  /// are kept.
+  PairedDesktop withCurrentUrls(List<String> current) {
+    bool typedName(String url) =>
+        InternetAddress.tryParse(Uri.parse(url).host) == null;
+    final next = {
+      ...current,
+      ...urls.where((u) => typedName(u) && !current.contains(u)),
+    }.toList();
+    if (lastUrl != null && !next.contains(lastUrl)) next.insert(0, lastUrl!);
+    return _with(urls: next, lastUrl: lastUrl);
+  }
+
+  PairedDesktop _with({required List<String> urls, String? lastUrl}) =>
+      PairedDesktop(
+        urls: urls,
+        token: token,
+        certSha256: certSha256,
+        deviceId: deviceId,
+        deviceName: deviceName,
+        lastUrl: lastUrl,
+      );
 
   Map<String, dynamic> toJson() => {
     'urls': urls,

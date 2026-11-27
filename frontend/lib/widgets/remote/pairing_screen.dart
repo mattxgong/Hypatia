@@ -39,9 +39,13 @@ enum _Step { choose, scan, enter, confirm }
 ///
 /// With [again], the phone was paired but the desktop no longer accepts it.
 class PairingScreen extends ConsumerStatefulWidget {
-  const PairingScreen({super.key, this.again = false});
+  const PairingScreen({super.key, this.again = false, this.onCancel});
 
   final bool again;
+
+  /// Shows a Back button on the first step, for a pairing started from
+  /// another screen (the unreachable one, say).
+  final VoidCallback? onCancel;
 
   @override
   ConsumerState<PairingScreen> createState() => _PairingScreenState();
@@ -273,6 +277,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen>
           : 'Your wiki, chat and study material live on your computer. On '
                 'it, open Hypatia, then Remote access. Turn on "Let phones '
                 'and tablets connect" and choose Pair a device.',
+      onBack: _busy ? null : widget.onCancel,
       children: [
         _nameField(),
         const SizedBox(height: 24),

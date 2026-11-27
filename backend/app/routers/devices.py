@@ -15,6 +15,7 @@ from app.database import get_session
 from app.errors import ErrorCode, HypatiaError, ResourceNotFoundError
 from app.models.db_models import Device
 from app.models.schemas import (
+    DeviceAddressesRead,
     DeviceRead,
     PairingCodeRead,
     PairRequest,
@@ -80,6 +81,13 @@ async def pair(body: PairRequest, session: AsyncSession = Depends(get_session)) 
     logger.info("device_paired", device_id=str(device.id), name=device.name)
     status = await _remote_status()
     return PairResponse(device=DeviceRead.model_validate(device), token=token, urls=status.urls)
+
+
+@router.get("/addresses", response_model=DeviceAddressesRead)
+async def get_addresses() -> DeviceAddressesRead:
+    """For a paired phone (any authenticated client): this computer's addresses now."""
+    status = await _remote_status()
+    return DeviceAddressesRead(urls=status.urls)
 
 
 @router.get("", response_model=list[DeviceRead])

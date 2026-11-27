@@ -116,6 +116,23 @@ class TestStatusEndpoint:
 
         assert resp.status_code == 403
 
+    async def test_a_paired_phone_reads_the_current_addresses(self, client: AsyncClient) -> None:
+        code = (await client.post("/api/devices/pairing-code", headers=LOCAL)).json()["code"]
+        token = (
+            await client.post("/api/devices/pair", json={"code": code, "device_name": "Pixel"})
+        ).json()["token"]
+        phone = {"authorization": f"Bearer {token}"}
+
+        assert (await client.get("/api/devices/addresses", headers=phone)).json() == {"urls": []}
+
+        settings.remote_access_enabled = True
+        settings.remote_port = 8765
+        resp = await client.get("/api/devices/addresses", headers=phone)
+        assert resp.json() == {"urls": ["https://lan:8765"]}
+
+    async def test_addresses_need_a_token(self, client: AsyncClient) -> None:
+        assert (await client.get("/api/devices/addresses")).status_code == 401
+
 
 class _FakeServer:
     def __init__(self, run_for: float) -> None:
@@ -151,3 +168,37 @@ async def test_the_phone_listener_never_starts_if_startup_fails() -> None:
     with pytest.raises(RuntimeError):
         await serve._serve(_Failing(0), remote)  # type: ignore[arg-type]
     assert not remote.ran
+
+
+class _FakeAdvertiser:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def start(self) -> None:
+        self.calls.append("start")
+
+    async def stop(self) -> None:
+        self.calls.append("stop")
+
+
+async def test_the_computer_is_advertised_while_the_phone_listener_runs() -> None:
+    local, remote = _FakeServer(run_for=0.1), _FakeServer(run_for=60)
+    advertiser = _FakeAdvertiser()
+
+    await asyncio.wait_for(
+        serve._serve(local, remote, advertiser),  # type: ignore[arg-type]
+        timeout=5,
+    )
+
+    assert advertiser.calls == ["start", "stop"]
+
+
+async def test_nothing_is_advertised_if_startup_fails() -> None:
+    class _Failing(_FakeServer):
+        async def serve(self) -> None:
+            raise RuntimeError("migrations failed")
+
+    advertiser = _FakeAdvertiser()
+    with pytest.raises(RuntimeError):
+        await serve._serve(_Failing(0), _FakeServer(60), advertiser)  # type: ignore[arg-type]
+    assert advertiser.calls == []

@@ -314,13 +314,24 @@ class _UnreachableScreen extends ConsumerWidget {
       icon: Icons.cloud_off_outlined,
       title: "Can't reach your computer",
       body:
-          'Check that Hypatia is open on your computer with Remote access on, '
-          'and that this phone is on the same network or Tailscale. Tried:\n'
+          'Check that Hypatia is open on your computer with Remote access on. '
+          'Hypatia also looked for it on this network. If your computer is on '
+          'a different network from this phone (another Wi-Fi, say), join the '
+          'same one, use Tailscale, or pair again. Tried:\n'
           '$addresses',
       actions: [
         FilledButton(
           onPressed: () => ref.read(connectionProvider.notifier).probe(),
           child: const Text('Try again'),
+        ),
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (context) =>
+                  PairingScreen(onCancel: () => Navigator.of(context).pop()),
+            ),
+          ),
+          child: const Text('Pair again'),
         ),
         TextButton(
           onPressed: () => ref.read(connectionProvider.notifier).forget(),

@@ -12,6 +12,7 @@ import 'package:frontend/models/paired_desktop.dart';
 import 'package:frontend/providers/connection_provider.dart';
 import 'package:frontend/services/api_client.dart';
 import 'package:frontend/services/connection_store.dart';
+import 'package:frontend/services/desktop_discovery.dart';
 import 'package:frontend/widgets/remote/connection_gate.dart';
 import 'package:frontend/widgets/remote/pairing_screen.dart';
 
@@ -30,6 +31,9 @@ class _FakeDesktop implements HttpClientAdapter {
   String validToken = 'good-token';
   String validCode = 'K7MQ2XRP';
   final requests = <String>[];
+
+  /// What GET /api/devices/addresses lists: where the desktop is now.
+  List<String> addresses = [_lan, _tailscale];
 
   @override
   Future<ResponseBody> fetch(
@@ -68,6 +72,9 @@ class _FakeDesktop implements HttpClientAdapter {
     }
     if (options.headers['Authorization'] != 'Bearer $validToken') {
       return _json(401, {'detail': 'Invalid token', 'code': 'AUTH_INVALID'});
+    }
+    if (uri.path == '/api/devices/addresses') {
+      return _json(200, {'urls': addresses});
     }
     return _json(200, <dynamic>[]);
   }
@@ -113,6 +120,9 @@ void main() {
   late List<String?> pins;
   // What answers a fingerprint check for a typed address.
   late String presentedCert;
+  // What looking on the network (mDNS) finds.
+  late List<String> discovered;
+  late List<String> discoveredFor;
 
   ProviderContainer makeContainer() {
     final dio = Dio()..httpClientAdapter = desktop;
@@ -122,6 +132,10 @@ void main() {
         connectionStoreProvider.overrideWithValue(store),
         connectionDioProvider.overrideWithValue(dio),
         certificatePinProvider.overrideWithValue(pins.add),
+        desktopDiscoveryProvider.overrideWithValue((cert) async {
+          discoveredFor.add(cert);
+          return discovered;
+        }),
         certificateFingerprintProvider.overrideWithValue((origin) async {
           if (!desktop.reachable.contains(origin)) {
             throw const SocketException('unreachable');
@@ -152,7 +166,7 @@ void main() {
   /// Lets the stored pairing load and the first check finish.
   Future<RemoteConnection> settle(ProviderContainer container) async {
     container.read(connectionProvider);
-    for (var i = 0; i < 10; i++) {
+    for (var i = 0; i < 30; i++) {
       await Future<void>.delayed(Duration.zero);
     }
     return container.read(connectionProvider);
@@ -163,6 +177,8 @@ void main() {
     store = _MemoryStore();
     pins = [];
     presentedCert = _pin;
+    discovered = [];
+    discoveredFor = [];
   });
 
   group('models', () {
@@ -237,6 +253,57 @@ void main() {
       expect(container.read(backendBaseUrlProvider), _tailscale);
       expect(container.read(backendApiTokenProvider), 'good-token');
     });
+
+    test('after the computer moves networks, it is found on the new one, and '
+        'its old addresses are dropped', () async {
+      const moved = 'https://192.168.0.101:8765';
+      store.desktop = _paired(lastUrl: _lan);
+      desktop.reachable
+        ..clear()
+        ..add(moved);
+      desktop.addresses = [moved];
+      discovered = [moved, _lan];
+
+      final state = await settle(makeContainer());
+      expect(discoveredFor, [_pin]);
+      expect(state.status, ConnectionStatus.connected);
+      expect(state.url, moved);
+      expect(store.desktop!.lastUrl, moved);
+      // Learned from the computer once connected: where it is now. The old
+      // LAN address is dropped; the host name is kept, since names can move.
+      expect(store.desktop!.urls, [moved, _tailscale]);
+    });
+
+    test('an address found on the network that does not answer to the pin '
+        'is not used', () async {
+      store.desktop = _paired();
+      desktop.reachable.clear();
+      discovered = ['https://192.168.0.66:8765'];
+
+      final state = await settle(makeContainer());
+      expect(state.status, ConnectionStatus.desktopUnreachable);
+      expect(store.desktop!.urls, [_lan, _tailscale]);
+    });
+
+    test(
+      'a connection learns addresses the computer gained since pairing',
+      () async {
+        const tailnetIp = 'https://100.101.102.103:8765';
+        store.desktop = _paired();
+        desktop.addresses = [_lan, tailnetIp];
+
+        final container = makeContainer();
+        await settle(container);
+        expect(discoveredFor, isEmpty);
+        // The typed MagicDNS name, which the computer doesn't list, stays.
+        expect(store.desktop!.urls, [_lan, tailnetIp, _tailscale]);
+        expect(container.read(connectionProvider).desktop!.urls, [
+          _lan,
+          tailnetIp,
+          _tailscale,
+        ]);
+      },
+    );
 
     test('a revoked token stops at "pair again" without retrying', () async {
       store.desktop = _paired(token: 'revoked');
@@ -450,6 +517,32 @@ void main() {
       expect(store.desktop!.token, 'good-token');
     });
 
+    testWidgets('an unreachable computer offers pairing again, and Back', (
+      tester,
+    ) async {
+      store.desktop = _paired();
+      desktop.reachable.clear();
+      await pumpGate(tester);
+      expect(find.text("Can't reach your computer"), findsOneWidget);
+      expect(find.textContaining('different network'), findsOneWidget);
+
+      await tester.tap(find.text('Pair again'));
+      await flush(tester);
+      expect(find.text('Connect to Hypatia on your computer'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text("Can't reach your computer"), findsOneWidget);
+
+      await tester.tap(find.text('Pair again'));
+      await flush(tester);
+      desktop.reachable.add(_lan);
+      await tester.tap(find.text('Scan QR code'));
+      await flush(tester);
+      await tester.tap(find.text('see the pairing QR'));
+      await flush(tester);
+      expect(find.byType(_App), findsOneWidget);
+    });
+
     group('pairing', () {
       testWidgets('scanning the QR pairs, and other codes are explained', (
         tester,
@@ -512,7 +605,11 @@ void main() {
         await tester.tap(find.text('It matches: pair'));
         await flush(tester);
         expect(find.byType(_App), findsOneWidget);
-        expect(desktop.requests, ['POST $_lan/api/devices/pair']);
+        // Pairing, then learning the computer's addresses as it connects.
+        expect(desktop.requests, [
+          'POST $_lan/api/devices/pair',
+          'GET $_lan/api/devices/addresses',
+        ]);
         expect(store.desktop!.certSha256, _pin);
         expect(store.desktop!.urls, [_lan, _tailscale]);
       });

@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/paired_desktop.dart';
 import '../services/api_client.dart';
 import '../services/connection_store.dart';
+import '../services/desktop_discovery.dart';
 
 /// Whether this app reaches its backend over the network, paired with a
 /// desktop (phones and tablets), rather than launching one itself. Set in
@@ -149,6 +151,21 @@ class ConnectionNotifier extends Notifier<RemoteConnection> {
           continue;
       }
     }
+    // None answered: the computer has probably moved to another network.
+    // Look for it there; the pinned certificate decides if it's the one.
+    final found = await ref.read(desktopDiscoveryProvider)(desktop.certSha256);
+    for (final url in found.where((u) => !desktop.urls.contains(u))) {
+      switch (await _check(url, desktop.token)) {
+        case _Check.ok:
+          await _connected(desktop, url);
+          return;
+        case _Check.unauthorized:
+          state = state.copyWith(status: ConnectionStatus.unauthorized);
+          return;
+        case _Check.unreachable:
+          continue;
+      }
+    }
     state = state.copyWith(status: ConnectionStatus.desktopUnreachable);
     _scheduleRetry();
   }
@@ -180,7 +197,7 @@ class ConnectionNotifier extends Notifier<RemoteConnection> {
 
   Future<void> _connected(PairedDesktop desktop, String url) async {
     _failures = 0;
-    if (desktop.lastUrl != url) {
+    if (desktop.lastUrl != url || !desktop.urls.contains(url)) {
       desktop = desktop.withLastUrl(url);
       await _store.save(desktop);
     }
@@ -193,6 +210,35 @@ class ConnectionNotifier extends Notifier<RemoteConnection> {
       desktop: desktop,
       url: url,
     );
+    unawaited(_refreshAddresses(desktop, url));
+  }
+
+  /// Learns the computer's current addresses (a new network, Tailscale
+  /// turned on later), so they work next time without pairing again.
+  Future<void> _refreshAddresses(PairedDesktop desktop, String url) async {
+    final List<String> current;
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$url/api/devices/addresses',
+        options: Options(headers: {'Authorization': 'Bearer ${desktop.token}'}),
+      );
+      current = (response.data?['urls'] as List<dynamic>? ?? const [])
+          .cast<String>();
+    } catch (_) {
+      // An older desktop without the endpoint, a dropped link, or an answer
+      // of the wrong shape: keep the addresses as they are.
+      return;
+    }
+    // Paired again, or connected elsewhere, meanwhile.
+    if (current.isEmpty ||
+        state.desktop?.deviceId != desktop.deviceId ||
+        state.url != url) {
+      return;
+    }
+    final refreshed = state.desktop!.withCurrentUrls(current);
+    if (listEquals(refreshed.urls, state.desktop!.urls)) return;
+    await _store.save(refreshed);
+    state = state.copyWith(desktop: refreshed);
   }
 
   /// Redeems a pairing code at the first of the desktop's addresses that

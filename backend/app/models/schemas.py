@@ -528,6 +528,16 @@ class PairRequest(BaseModel):
     device_name: DeviceName
 
 
+class DeviceAddressesRead(BaseModel):
+    """Where a paired phone can reach this computer now (Phase 10.4).
+
+    Phones fetch it on each connection, so addresses the computer gains or
+    loses (a new network, Tailscale turned on) reach them without pairing again.
+    """
+
+    urls: list[str]
+
+
 class PairResponse(BaseModel):
     device: DeviceRead
     # Shown once; only its hash is stored.
