@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,9 +40,8 @@ WikiPage _longPage() => WikiPage(
   path: 'pages/concepts/hmm.md',
   title: 'Hidden Markov models',
   category: WikiCategory.concept,
-  content: [
-    for (var i = 1; i <= 80; i++) 'Paragraph $i about hidden states.\n',
-  ].join('\n'),
+  content: [for (var i = 1; i <= 80; i++) 'Paragraph $i about hidden states.\n']
+      .join('\n'),
   createdAt: DateTime(2026),
   updatedAt: DateTime(2026),
 );
@@ -183,17 +182,13 @@ void main() {
     }, variant: windows);
   });
 
-  testWidgets(
-    'an iPad keyboard uses Cmd for shortcuts',
-    (tester) async {
-      await pumpHome(tester, _portrait);
+  testWidgets('an iPad keyboard uses Cmd for shortcuts', (tester) async {
+    await pumpHome(tester, _portrait);
 
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-      await tester.pumpAndSettle();
-      expect(container.read(searchOpenProvider), isTrue);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pumpAndSettle();
+    expect(container.read(searchOpenProvider), isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

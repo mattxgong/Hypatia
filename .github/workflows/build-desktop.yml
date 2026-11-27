@@ -38,7 +38,7 @@ jobs:
           channel: stable
           # Pinned to the version used locally. "stable" alone floats, and a new
           # release can break CI with no change here (see CLAUDE.md).
-          flutter-version: 3.44.9
+          flutter-version: 3.50.1
 
       - name: Set up Python
         uses: actions/setup-python@v6

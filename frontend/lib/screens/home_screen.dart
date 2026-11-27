@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -232,9 +232,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _handleDrop(DropDoneDetails details) {
     final classId = ref.read(currentClassIdProvider);
     if (classId == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Select a class first')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Select a class first')));
       return;
     }
 

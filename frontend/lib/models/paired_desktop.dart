@@ -18,11 +18,13 @@ class PairingPayload {
     } on FormatException {
       throw const FormatException('Not a Hypatia pairing code.');
     }
-    if (json case {
-      'urls': final List<dynamic> urls,
-      'code': final String code,
-      'cert_sha256': final String cert,
-    } when urls.isNotEmpty && urls.every((u) => u is String)) {
+    if (json
+        case {
+          'urls': final List<dynamic> urls,
+          'code': final String code,
+          'cert_sha256': final String cert,
+        }
+        when urls.isNotEmpty && urls.every((u) => u is String)) {
       return PairingPayload(
         urls: urls.cast<String>(),
         code: code,

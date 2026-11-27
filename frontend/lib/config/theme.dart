@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The design slots the Material scheme lacks: text levels, lines, the accent
 /// tint, status colors and elevation. Widgets read these instead of picking

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -317,16 +317,13 @@ void main() {
         ),
         classListProvider.overrideWith(() => _MockClassListNotifier()),
         currentClassIdProvider.overrideWith((ref) => _classId),
-        wikiTreeProvider(
-          _classId,
-        ).overrideWith((ref) async => const <WikiPageSummary>[]),
-        fileListProvider(
-          _classId,
-        ).overrideWith((ref) async => const <SourceFile>[]),
+        wikiTreeProvider(_classId)
+            .overrideWith((ref) async => const <WikiPageSummary>[]),
+        fileListProvider(_classId)
+            .overrideWith((ref) async => const <SourceFile>[]),
         deckListProvider(_classId).overrideWith((ref) async => [deck]),
-        quizListProvider(
-          _classId,
-        ).overrideWith((ref) async => [_quizSummary()]),
+        quizListProvider(_classId)
+            .overrideWith((ref) async => [_quizSummary()]),
         ...overrides,
       ],
       // The real app nests its routed MaterialApp inside a startup MaterialApp.
@@ -496,10 +493,8 @@ void main() {
       wrap(
         const QuizView(quizId: 'quiz-1'),
         overrides: [
-          quizProvider((
-            classId: _classId,
-            quizId: 'quiz-1',
-          )).overrideWith((ref) async => _quiz()),
+          quizProvider((classId: _classId, quizId: 'quiz-1'))
+              .overrideWith((ref) async => _quiz()),
         ],
       ),
     );
@@ -547,10 +542,8 @@ void main() {
           },
         ),
         overrides: [
-          quizProvider((
-            classId: _classId,
-            quizId: 'quiz-1',
-          )).overrideWith((ref) async => _quiz(points: 3)),
+          quizProvider((classId: _classId, quizId: 'quiz-1'))
+              .overrideWith((ref) async => _quiz(points: 3)),
           chatMessagesProvider.overrideWith(() => chat),
         ],
       ),
@@ -588,10 +581,8 @@ void main() {
       wrap(
         const QuizView(quizId: 'quiz-1'),
         overrides: [
-          quizProvider((
-            classId: _classId,
-            quizId: 'quiz-1',
-          )).overrideWith((ref) async => _quiz(twoQuestions: true)),
+          quizProvider((classId: _classId, quizId: 'quiz-1'))
+              .overrideWith((ref) async => _quiz(twoQuestions: true)),
         ],
       ),
     );
@@ -673,10 +664,8 @@ void main() {
                     : const Text('elsewhere'),
               ),
         overrides: [
-          quizProvider((
-            classId: _classId,
-            quizId: 'quiz-1',
-          )).overrideWith((ref) async => _quiz(twoQuestions: twoQuestions)),
+          quizProvider((classId: _classId, quizId: 'quiz-1'))
+              .overrideWith((ref) async => _quiz(twoQuestions: twoQuestions)),
         ],
       );
 
@@ -904,10 +893,8 @@ void main() {
       wrap(
         const QuizView(quizId: 'quiz-1'),
         overrides: [
-          quizProvider((
-            classId: _classId,
-            quizId: 'quiz-1',
-          )).overrideWith((ref) async => quiz),
+          quizProvider((classId: _classId, quizId: 'quiz-1'))
+              .overrideWith((ref) async => quiz),
         ],
       ),
     );

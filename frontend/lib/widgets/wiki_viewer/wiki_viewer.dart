@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -201,9 +201,8 @@ class _WikiViewerState extends ConsumerState<WikiViewer> {
       ref.invalidate(currentWikiPageProvider);
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Save failed: ${e.detail}')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Save failed: ${e.detail}')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);

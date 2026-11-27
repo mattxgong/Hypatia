@@ -4,6 +4,8 @@
 # containing inline widgets (e.g. TeX math) use a minimum line height instead of
 # a forced one, so tall inline math no longer overlaps neighbouring lines; and
 # tables with a MinColumnWidth scroll sideways like fixed and intrinsic ones.
+# Also imports material_ui/cupertino_ui instead of flutter/material.dart and
+# flutter/cupertino.dart (deprecated in Flutter 3.50), so its ThemeData is the app's.
 # To upgrade: copy the new lib/ over this one and re-apply those patches.
 name: flutter_markdown_plus
 description: A Markdown renderer for Flutter (vendored copy with Hypatia patches).
@@ -17,6 +19,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  cupertino_ui: ^1.1.7
   markdown: ^7.3.1
+  material_ui: ^1.11.1
   meta: ^1.16.0
   path: ^1.9.1

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/theme.dart';
@@ -281,9 +281,7 @@ class _GenerateStudyDialogState extends ConsumerState<GenerateStudyDialog> {
                 methodSelector
               else
                 Tooltip(
-                  message: aiStatus.isLoading
-                      ? 'Checking your AI provider...'
-                      : 'No AI model is reachable. Configure one in the sidebar.',
+                  message: aiStatus.isLoading ? 'Checking your AI provider...' : 'No AI model is reachable. Configure one in the sidebar.',
                   child: methodSelector,
                 ),
               const SizedBox(height: 16),

@@ -19,7 +19,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 0.3.0
 
 environment:
-  sdk: ^3.12.2
+  sdk: ^3.14.0
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -30,6 +30,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Material moved out of the Flutter SDK in 3.50 (package:flutter/material.dart
+  # is deprecated).
+  material_ui: ^1.11.1
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -49,7 +52,7 @@ dependencies:
   window_manager: ^0.5.2
   url_launcher: ^6.3.0
   flutter_svg: ^2.3.0
-  desktop_drop: ^0.6.0
+  desktop_drop: ^0.8.4
   media_kit: ^1.1.10
   media_kit_video: ^1.1.10
   # Bundled libmpv for Windows, Android and iOS. Linux uses the system libmpv;

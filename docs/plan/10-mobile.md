@@ -524,21 +524,26 @@ work in W18.
 - `pubspec.yaml` `version: 0.2.0` has no build number. The stores need an increasing
   `versionCode`/`CFBundleVersion`, so pass `--build-number` in CI and keep `release.yml`'s
   tag-vs-pubspec check working.
-- **Kotlin Gradle Plugin warning (seen 2026-11-26):** Android builds warn that
-  `desktop_drop` 0.6.1 applies KGP, which future Flutter versions will refuse. Its fix
-  (0.8.x) assumes the app uses Flutter's built-in Kotlin. A try with 0.8.4 kept the
-  warning and failed to build (`DesktopDropPlugin` not found), so it was reverted. The
-  next day 0.6.1 failed the same way until `flutter clean`, so that failure was most
-  likely stale build output, not 0.8.4. To do, before W22: the Flutter upgrade below,
-  then built-in Kotlin if needed, then `desktop_drop` 0.9.x after a `flutter clean`.
-- **CI pinned to Flutter 3.44.9 (2026-11-27).** CI used `channel: stable`, which moved to
-  3.50.1 and failed with no code change: it needs Android Gradle Plugin 9.1.1 or later
-  (we use 9.1.0) and wants Gradle 9.5, and it deprecates `package:flutter/material.dart`
-  for the separate `material_ui` package, which `flutter analyze` reports in every file.
-  The earlier `dart format` mismatch had the same cause. CI now runs the version used
-  locally. **To do, before W22: upgrade Flutter** locally and in the workflows together:
-  AGP and Gradle, the `material_ui` imports, the formatter's changes, and the KGP item
-  above.
+- **Flutter 3.50.1 upgrade (done 2026-11-27).** CI used `channel: stable`, which moved to
+  3.50.1 and failed with no code change, so CI was briefly pinned to 3.44.9. Then local
+  Flutter and the CI pin (`ci.yml`, `build-desktop.yml`) moved to 3.50.1 (Dart 3.14)
+  together:
+  - Material moved out of the SDK into the `material_ui` package, with its own
+    `ThemeData`. `dart fix --apply --code=migrate_design_widgets` switched every import,
+    and the vendored `flutter_markdown_plus` was switched by hand (it builds a style sheet
+    from the app's theme). Dependencies still on `package:flutter/material.dart` (math,
+    video controls, PDF viewer, QR scanner) get the app's colours and text styles through
+    `MaterialUiCompatibilityBridge` in `app.dart`'s builder, a temporary helper to remove
+    once they migrate.
+  - AGP 9.1.0 → 9.3.1, Gradle 9.3.1 → 9.5.0, Kotlin plugin 2.3.20 → 2.4.20 (the 3.50
+    template's versions), and built-in Kotlin on.
+  - `desktop_drop` 0.6.1 → 0.8.4, which skips the Kotlin Gradle Plugin under built-in
+    Kotlin. Flutter still prints the "applies KGP" warning for it; 0.9.2 silences that,
+    but 0.9 needs `cross_file` 0.4 and `image_picker` still pins 0.3. 0.9 also renames the
+    drop API (`onDragDone` → `onDrop`, typed items), so it's a small code change too.
+  - Gradle's heap went from 8 GB to 4 GB: the template's 8 GB ran this 16 GB laptop out of
+    memory. The `unnecessary_await_in_return` lint, now deprecated, was dropped.
+  - The iOS minimum went from 13.0 to 14.0, which `file_picker`'s Swift package needs.
 - **Toolchain (2026-11-27, W19):** Android Gradle Plugin 9.0.1 → 9.1.0 and Gradle 9.1.0 →
   9.3.1. `flutter_local_notifications` 23 needs `androidx.core` 1.19, which needs AGP 9.1,
   which needs Gradle 9.3.1. The debug APK builds.

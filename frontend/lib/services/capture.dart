@@ -27,9 +27,8 @@ String captureName(
 /// directory, since the upload takes its file name from the path.
 Future<String> stageForUpload(String path, String name) async {
   final folder = await Directory.systemTemp.createTemp('hypatia-upload-');
-  return (await File(
-    path,
-  ).copy('${folder.path}${Platform.pathSeparator}$name')).path;
+  return (await File(path).copy('${folder.path}${Platform.pathSeparator}$name'))
+      .path;
 }
 
 /// Writes [text] (shared from another app) to a Markdown file named [name].

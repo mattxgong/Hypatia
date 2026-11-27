@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/study.dart';
@@ -29,9 +29,9 @@ String describeNextDue(DateTime due, DateTime now) {
   if (wait.inHours < 24) {
     return 'in ${wait.inHours} hour${wait.inHours == 1 ? '' : 's'}';
   }
-  final days = DateUtils.dateOnly(
-    due,
-  ).difference(DateUtils.dateOnly(now)).inDays;
+  final days = DateUtils.dateOnly(due)
+      .difference(DateUtils.dateOnly(now))
+      .inDays;
   return days == 1 ? 'tomorrow' : 'in $days days';
 }
 

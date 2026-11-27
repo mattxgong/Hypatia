@@ -151,8 +151,10 @@ frontend/            Flutter application
                        action_menu.dart: menu, or bottom sheet on a phone)
   android/, ios/       Mobile targets (Phase 10), app ID com.mattxgong.hypatia.
                        compileSdk is 37 for the app and, via android/build.gradle.kts,
-                       for every plugin (some still declare older SDKs). AGP 9.1.0,
-                       Gradle 9.3.1, core library desugaring on (local notifications).
+                       for every plugin (some still declare older SDKs). AGP 9.3.1,
+                       Gradle 9.5.0, core library desugaring on (local notifications).
+                       Gradle heap capped at 4 GB (gradle.properties). iOS minimum
+                       14.0 (file_picker's Swift package needs it).
                        UploadService.kt + a channel in MainActivity.kt keep uploads
                        running in the background (see mobile_uploads.dart).
                        After a plugin change, `flutter clean` if Android builds fail
@@ -398,6 +400,11 @@ are persisted via `backend/app/services/settings_store.py` to
 **Dart (frontend)**:
 - Formatted with `dart format` and linted with `flutter analyze`, using the
   standard Flutter/Dart lint set (see `frontend/analysis_options.yaml`).
+- Import `package:material_ui/material_ui.dart`, not the deprecated
+  `package:flutter/material.dart`. Material is a separate package since Flutter
+  3.50, with its own `ThemeData`. `MaterialUiCompatibilityBridge` in `app.dart`
+  passes the theme to dependencies still on the old library; drop it once they
+  move.
 - Don't hard-code `VisualDensity.compact` or small button constraints: the
   theme's adaptive density keeps desktop compact and makes touch targets 48 dp.
   Use `HypatiaTokens.iconButtonSize` / `HypatiaTokens.touch`. Widget tests run
@@ -408,7 +415,7 @@ are persisted via `backend/app/services/settings_store.py` to
 
 These are exactly the checks CI runs (`.github/workflows/ci.yml`); run them
 locally before committing. CI pins Flutter (`flutter-version` in `ci.yml` and
-`build-desktop.yml`) to the version used locally, currently 3.44.9, because the
+`build-desktop.yml`) to the version used locally, currently 3.50.1, because the
 formatter and analyzer change between releases. Upgrade both together.
 
 ```bash

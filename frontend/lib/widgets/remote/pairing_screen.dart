@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -11,8 +11,10 @@ import 'connection_gate.dart';
 
 /// The camera view that reads the pairing QR, calling back with each code's
 /// text. Tests replace it, since the camera is a platform plugin.
-typedef QrScannerBuilder =
-    Widget Function(BuildContext context, ValueChanged<String> onText);
+typedef QrScannerBuilder = Widget Function(
+  BuildContext context,
+  ValueChanged<String> onText,
+);
 
 final qrScannerProvider = Provider<QrScannerBuilder>(
   (ref) =>

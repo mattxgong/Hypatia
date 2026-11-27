@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -11,8 +11,8 @@ import '../../services/capture.dart';
 
 /// Records a lecture on the phone. Returns the finished file's path, or null
 /// if nothing was kept. The desktop transcribes it like any uploaded audio.
-Future<String?> recordLecture(BuildContext context) =>
-    Navigator.of(context).push<String>(
+Future<String?> recordLecture(BuildContext context) => Navigator.of(context)
+    .push<String>(
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => const RecordScreen(),

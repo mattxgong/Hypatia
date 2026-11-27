@@ -17,6 +17,13 @@ analyzer:
   errors:
     missing_required_param: error
     missing_return: error
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - windows/**
+    - macos/**
+    - linux/**
 
 linter:
   # The lint rules applied to this project can be customized in the
@@ -39,7 +46,6 @@ linter:
     - prefer_final_locals
     - prefer_relative_imports
     - unawaited_futures
-    - unnecessary_await_in_return
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options

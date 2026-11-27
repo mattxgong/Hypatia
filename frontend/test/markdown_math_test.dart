@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
@@ -51,9 +51,8 @@ void main() {
     expect(maths.map((m) => m.parseError), everyElement(isNull));
 
     // The `\\` row break reaches TeX intact rather than as a markdown escape.
-    final nodes = md.Document(
-      extensionSet: mathExtensionSet,
-    ).parseLines([r'\[ \begin{cases} a & b \\ c & d \end{cases} \]']);
+    final nodes = md.Document(extensionSet: mathExtensionSet)
+        .parseLines([r'\[ \begin{cases} a & b \\ c & d \end{cases} \]']);
     expect(nodes.single.textContent, contains(r'b \\ c'));
   });
 

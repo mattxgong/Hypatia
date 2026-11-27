@@ -91,9 +91,8 @@ class MediaProxy {
       await response.close();
       return;
     }
-    final target = Uri.parse(
-      '${_target()}/${path.substring(prefix.length)}',
-    ).replace(query: request.uri.hasQuery ? request.uri.query : null);
+    final target = Uri.parse('${_target()}/${path.substring(prefix.length)}')
+        .replace(query: request.uri.hasQuery ? request.uri.query : null);
 
     HttpClientResponse upstream;
     try {

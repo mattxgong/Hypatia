@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/theme.dart';
@@ -175,9 +175,8 @@ class _ProviderConfigDialogState extends ConsumerState<ProviderConfigDialog> {
   Future<void> _fetchOllamaModels() async {
     final urlError = validateOllamaBaseUrl(_baseUrlController.text);
     if (urlError != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(urlError)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(urlError)));
       return;
     }
     setState(() => _loadingModels = true);
@@ -305,9 +304,8 @@ class _ProviderConfigDialogState extends ConsumerState<ProviderConfigDialog> {
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Failed to save: $e')));
       }
     }
   }

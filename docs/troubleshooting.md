@@ -204,6 +204,28 @@ flutter run -d windows
 
 ---
 
+## Android build fails with `Read timed out`
+
+**Symptom**: `flutter build apk` runs for a long time, then fails with
+`Could not download ... Read timed out`, usually for Flutter's engine jars
+(`io.flutter:arm64_v8a_debug` and the like) from `storage.googleapis.com`.
+
+**Cause**: The first build after a Flutter or Android Gradle Plugin upgrade
+downloads a few hundred MB. Gradle gives up on a download that stalls for
+about 30 seconds, which a slow or unsteady connection hits.
+
+**Solution**: Run the build again. Flutter retries once by itself, and what
+finished downloading is cached, so each attempt gets further. On a slow
+connection, give Gradle longer in your own `~/.gradle/gradle.properties`
+(not the project's):
+
+```properties
+systemProp.org.gradle.internal.http.socketTimeout=300000
+systemProp.org.gradle.internal.http.connectionTimeout=300000
+```
+
+---
+
 ## Wiki pages are empty after upload
 
 **Symptom**: Files upload successfully but no wiki pages are generated.

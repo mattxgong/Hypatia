@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -186,7 +186,13 @@ class HypatiaApp extends ConsumerWidget {
       darkTheme: HypatiaTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: router,
-      builder: (context, child) => BackendGate(child: child!),
+      // The bridge gives packages still on the old package:flutter/material.dart
+      // (math, video controls, PDF viewer, QR scanner) this app's colours and
+      // text styles; they'd fall back to the default theme otherwise. Remove it
+      // once they move to material_ui.
+      builder: (context, child) =>
+          // ignore: deprecated_member_use
+          MaterialUiCompatibilityBridge(child: BackendGate(child: child!)),
     );
   }
 }

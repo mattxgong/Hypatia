@@ -6,12 +6,12 @@ list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   file_selector_linux
   flutter_secure_storage_linux
-  media_kit_video
   record_linux
   screen_retriever_linux
   tray_manager
   url_launcher_linux
   volume_controller
+  media_kit_video
   window_manager
 )
 

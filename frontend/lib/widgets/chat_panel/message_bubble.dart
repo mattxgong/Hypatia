@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -75,9 +75,8 @@ class MessageBubble extends ConsumerWidget {
                     WikiMarkdown(
                       data: message.content,
                       scrollable: false,
-                      styleSheet: MarkdownStyleSheet.fromTheme(
-                        theme,
-                      ).copyWith(p: theme.textTheme.bodyMedium),
+                      styleSheet: MarkdownStyleSheet.fromTheme(theme)
+                          .copyWith(p: theme.textTheme.bodyMedium),
                     ),
                   if (pages.isNotEmpty) ...[
                     const SizedBox(height: 8),

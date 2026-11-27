@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
@@ -424,9 +424,8 @@ class _TextViewerState extends ConsumerState<_TextViewer> {
 
   @override
   Widget build(BuildContext context) {
-    final highlight = Theme.of(
-      context,
-    ).colorScheme.primaryContainer.withValues(alpha: 0.5);
+    final highlight = Theme.of(context).colorScheme.primaryContainer
+        .withValues(alpha: 0.5);
     return FutureBuilder<String>(
       future: _content,
       builder: (context, snapshot) {
