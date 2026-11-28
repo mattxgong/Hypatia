@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/study.dart';
 import '../services/api_client.dart';
+import 'connection_provider.dart';
+import 'foreground_provider.dart';
 import 'wiki_provider.dart';
 
 enum SidebarMode { wiki, study }
@@ -31,6 +33,10 @@ final sidebarModeProvider = StateProvider<SidebarMode>(
 /// The deck or quiz shown in the center panel; null shows the wiki viewer.
 final studySelectionProvider = StateProvider<StudySelection?>((ref) => null);
 
+/// Whether the open quiz has answers not yet submitted: Back asks before
+/// leaving it then (an edge swipe on a phone is easy to make by accident).
+final quizInProgressProvider = StateProvider<bool>((ref) => false);
+
 /// Shows a wiki page in the center panel, leaving any study view.
 void openWikiPage(WidgetRef ref, String path) {
   ref.read(currentWikiPagePathProvider.notifier).state = path;
@@ -56,7 +62,14 @@ final quizProvider =
       ref,
       key,
     ) async {
-      return ref.read(apiClientProvider).getQuiz(key.classId, key.quizId);
+      // A phone takes the answer keys along, to grade while offline.
+      return ref
+          .read(apiClientProvider)
+          .getQuiz(
+            key.classId,
+            key.quizId,
+            includeAnswers: ref.read(remoteClientProvider),
+          );
     });
 
 /// An AI generation task the Study panel shows until it finishes.
@@ -129,7 +142,7 @@ class StudyJobsNotifier extends Notifier<List<StudyJob>> {
   Future<void> poll() async {
     // Timer.periodic doesn't wait for the previous tick: a slow backend would
     // otherwise have several polls racing to update the same jobs.
-    if (_polling) return;
+    if (_polling || !ref.read(appInForegroundProvider)) return;
     _polling = true;
     try {
       await _poll();

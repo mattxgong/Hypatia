@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -149,7 +149,8 @@ void main() {
     await tester.pumpWidget(wrapWithProviders(MessageBubble(message: message)));
     await tester.pumpAndSettle();
 
-    expect(find.byType(Math), findsOneWidget);
+    // Two parts: the formula may wrap after `\mid`.
+    expect(find.byType(Math), findsNWidgets(2));
     expect(find.textContaining('log linear models'), findsOneWidget);
     expect(find.textContaining('crf.pdf, p. 2'), findsOneWidget);
     expect(find.textContaining('[source]'), findsNothing);

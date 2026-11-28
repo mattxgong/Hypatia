@@ -48,8 +48,11 @@ cobble==0.1.4
 colorama==0.4.6 ; sys_platform == 'win32'
     # via
     #   click
+    #   colorlog
     #   pytest
     #   tqdm
+colorlog==6.12.0
+    # via rapidocr
 cryptography==45.0.7
     # via
     #   hypatia-backend (pyproject.toml)
@@ -115,6 +118,8 @@ idna==3.18
     #   httpx
     #   httpx2
     #   requests
+ifaddr==0.2.0
+    # via zeroconf
 importlib-metadata==9.0.1 ; python_full_version < '3.12'
     # via keyring
 iniconfig==2.3.0
@@ -169,13 +174,20 @@ numpy==2.4.6
     #   ctranslate2
     #   magika
     #   onnxruntime
+    #   opencv-python-headless
     #   pandas
+    #   rapidocr
+    #   shapely
+omegaconf==2.4.0
+    # via rapidocr
 onnxruntime==1.30.0
     # via
     #   faster-whisper
     #   magika
 openai==1.109.1
     # via hypatia-backend (pyproject.toml)
+opencv-python-headless==5.1.0.95
+    # via rapidocr
 openpyxl==3.1.5
     # via markitdown
 packaging==26.3
@@ -197,10 +209,13 @@ pillow==12.3.0
     # via
     #   pdfplumber
     #   python-pptx
+    #   rapidocr
 pluggy==1.6.0
     # via pytest
 protobuf==7.36.2
     # via onnxruntime
+pyclipper==1.4.0
+    # via rapidocr
 pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via cffi
 pydantic==2.13.4
@@ -218,7 +233,9 @@ pydantic-settings==2.15.0
 pygments==2.20.0
     # via pytest
 pypdfium2==5.13.0
-    # via pdfplumber
+    # via
+    #   hypatia-backend (pyproject.toml)
+    #   pdfplumber
 pytest==8.4.2
     # via
     #   hypatia-backend (pyproject.toml)
@@ -244,21 +261,29 @@ pyyaml==6.0.3
     # via
     #   ctranslate2
     #   huggingface-hub
+    #   omegaconf
+    #   rapidocr
     #   uvicorn
+rapidocr==3.10.0
+    # via hypatia-backend (pyproject.toml)
 regex==2026.7.19
     # via tiktoken
 requests==2.34.2
     # via
     #   markitdown
+    #   rapidocr
     #   tiktoken
 ruff==0.16.2
     # via hypatia-backend (pyproject.toml)
 secretstorage==3.5.0 ; sys_platform == 'linux'
     # via keyring
+shapely==2.2.0
+    # via rapidocr
 six==1.17.0
     # via
     #   markdownify
     #   python-dateutil
+    #   rapidocr
 sniffio==1.3.1
     # via
     #   anthropic
@@ -282,6 +307,7 @@ tqdm==4.70.0
     #   faster-whisper
     #   huggingface-hub
     #   openai
+    #   rapidocr
 truststore==0.10.4 ; sys_platform != 'emscripten'
     # via
     #   httpcore2
@@ -326,5 +352,7 @@ websockets==17.0.1
     # via uvicorn
 xlsxwriter==3.2.9
     # via python-pptx
+zeroconf==0.154.0
+    # via hypatia-backend (pyproject.toml)
 zipp==4.1.0 ; python_full_version < '3.12'
     # via importlib-metadata

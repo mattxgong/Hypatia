@@ -1,11 +1,13 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../config/theme.dart';
 import '../../models/source_file.dart';
 import '../../models/task_status.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/file_provider.dart';
 import '../../providers/task_provider.dart';
+import '../../providers/upload_provider.dart';
 import '../sidebar/source_file_actions.dart';
 import '../sidebar/task_indicator.dart';
 
@@ -18,10 +20,14 @@ String describeOperation(String operation) => switch (operation) {
   _ => operation,
 };
 
-/// What the backend is working on for the open Class, shown in the top bar
-/// where it stays visible with the sidebar collapsed. Click for details.
+/// What the backend is working on for the open Class, or an upload under way,
+/// shown in the top bar where it stays visible with the sidebar collapsed (and
+/// on a phone, on every tab). Click for details.
 class ActivityStatus extends ConsumerWidget {
-  const ActivityStatus({super.key});
+  const ActivityStatus({super.key, this.showIdleTitle = true});
+
+  /// Shows "Hypatia" when nothing is running; otherwise shows nothing.
+  final bool showIdleTitle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,9 +38,15 @@ class ActivityStatus extends ConsumerWidget {
         ? const <SourceFile>[]
         : ref.watch(fileListProvider(classId)).valueOrNull ?? const [];
 
-    final summary = _summary(tasks, files);
+    final upload = ref.watch(uploadProgressProvider);
+    final summary = upload.status == UploadStatus.uploading
+        ? 'Uploading ${upload.currentFileName}'
+              ' · ${(upload.progress * 100).toInt()}%'
+        : _summary(tasks, files);
     if (summary == null) {
-      return Text('Hypatia', style: theme.textTheme.titleSmall);
+      return showIdleTitle
+          ? Text('Hypatia', style: theme.textTheme.titleSmall)
+          : const SizedBox.shrink();
     }
 
     return Semantics(
@@ -42,7 +54,7 @@ class ActivityStatus extends ConsumerWidget {
       button: true,
       label: summary,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: HypatiaTokens.cornersLarge,
         onTap: () => showActiveTasksDialog(context),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -124,9 +136,8 @@ class SourceFileEvents extends ConsumerWidget {
       f.isConverting || f.isSummarizing || f.status == FileStatus.processing;
 
   void _notify(BuildContext context, String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _notifyFailed(

@@ -121,7 +121,7 @@ A cheaper interim step is a **PWA served by the desktop backend** (Flutter web b
 It needs no app store, but it inherits all of Option A's networking and auth work, and
 it adds some of its own. `dart:io` and `media_kit` need web alternatives. iOS PWAs have
 limited background and notification support. Without TLS the page isn't a secure context.
-It's worth considering only if store distribution is unwanted (§10).
+Decided 2026-11-26: not for v1 (see §10, which says when to reopen it).
 
 ---
 
@@ -155,6 +155,31 @@ It's worth considering only if store distribution is unwanted (§10).
 
 ### 10.1 Remote-access mode and process lifetime
 
+**Remote-access setting done (2026-11-01, W6). Tray done (2026-11-01, W9).**
+- `services/desktop_window.dart` (`DesktopWindow`, previously `_BackendShutdown` in
+  `main.dart`) shows the tray icon only while remote access is on, refreshed after each
+  backend start. Closing then hides the window on Windows and macOS. On Linux it
+  minimizes instead, because GNOME without the AppIndicator extension draws no tray icon
+  and a hidden window couldn't be brought back. If the icon can't be created, closing
+  quits. A first-close dialog explains the behaviour once.
+- Tray menu: Open Hypatia, Pair a device... (opens the window and the Remote access
+  dialog), a status line with the port, and Quit Hypatia (the usual stop-the-backend path).
+- macOS keeps its Dock icon. Clicking the Dock icon while the window is hidden doesn't
+  reopen it yet; use the menu-bar icon.
+- Linux: `libayatana-appindicator3-dev` is in `build-desktop.yml`. The AppImage relies on
+  the system library, as it already does for libmpv, and the README lists it. Login
+  start (`launch_at_startup`) and "prevent sleep" are still deferred.
+- The setting is the launcher's, not `settings_store.py`'s: the launcher picks the bind
+  address before the backend runs. It is stored as `remoteAccess` in
+  `backend_launcher.json`. `BackendLauncher.setRemoteAccess` saves it and restarts the
+  backend. An unreadable value means off.
+- When on, uvicorn binds `0.0.0.0` on a fixed port (8765 by default), because phones save
+  the address. If the port is taken, startup fails with a message instead of moving to
+  another port. The desktop client still talks to `127.0.0.1`.
+- The backend gets `HYPATIA_REMOTE_ACCESS_ENABLED=1`. It then skips the Host check, since
+  LAN and Tailscale addresses vary and every request needs a token. It refuses to start if
+  there's no launch token.
+
 - Add `remote_access_enabled: bool = False`, `bind_host`, and `remote_port` to
   `app/config.py`. Persist them via `settings_store.py`.
 - `backend_launcher.dart` passes `--host 0.0.0.0` (or a chosen interface) only when remote
@@ -187,6 +212,23 @@ It's worth considering only if store distribution is unwanted (§10).
 - `cors_origin_regex` only affects browsers. It matters for the PWA option, not for native apps.
 
 ### 10.2 Authentication: device pairing tokens (not OAuth/JWT)
+
+**Backend done (2026-11-01, W5).** The device list/revoke UI is W8. Notes:
+- The per-launch local token already existed (`security.py`, `BackendLauncher`, `ApiClient`),
+  so W5 extended `LocalAccessMiddleware` to accept device tokens too, rather than adding a
+  per-route dependency. It sets `request.state.principal` to `"local"` or the device ID.
+- Only `POST /api/devices/pairing-code` is local-only (`require_local_client`). A phone that
+  can mint codes could pair a device that outlives the phone's own revocation. Revoking is
+  open to devices, including revoking themselves.
+- Pairing codes live in memory: 8 characters from an alphabet without look-alikes, single
+  use, 5 minutes, one at a time, used up after 5 wrong guesses. That is the rate limit; a
+  restart clears them. The QR payload (`url`, `cert_sha256`) comes with W7/W8.
+- `devices` also stores `last_seen_ip`, updated at most once a minute unless the IP changes.
+  Backups are per-Class, so they leave the table out.
+- Without a launch token (dev, tests) every request counts as local, as before. W6 must
+  refuse to bind beyond loopback unless a token is set.
+- Test fixtures didn't change: tests run without a launch token. Tests that send a token
+  other than the launch token migrate the schema, because it gets looked up in `devices`.
 
 There's one user and no accounts, so OAuth and JWT refresh flows add complexity with no benefit.
 Use opaque, revocable per-device tokens:
@@ -238,6 +280,22 @@ Options, roughly in order of preference:
 3. Plain HTTP on a trusted home LAN: allowed, with a warning. It needs Android cleartext
    config and an iOS ATS exception (`NSAllowsLocalNetworking`).
 
+**Backend and launcher done (2026-11-01, W7).** The QR itself is drawn in W8.
+- Two listeners in one process (`app/serve.py`), not one HTTPS port. The desktop keeps
+  plain HTTP on loopback, so Dio, the WebSocket, media_kit, pdfrx and image loading need
+  no certificate handling. Phones get HTTPS on `0.0.0.0` on the fixed remote port. The
+  follower server skips the lifespan and signal handling, waits for startup to finish,
+  and stops with the main server.
+- `services/remote_access.py` makes an EC P-256 certificate once, valid 10 years and kept,
+  because replacing it breaks every pin. It detects LAN addresses (the default route,
+  plus the host name's addresses) and Tailscale (`100.64.0.0/10`, plus `tailscale status
+  --json` for the IPs and MagicDNS name).
+- `POST /api/devices/pairing-code` now also returns `urls` and `cert_sha256`, and `GET
+  /api/devices/remote-access` reports the status; both are desktop-only. Virtual adapters
+  (WSL, Hyper-V, VPNs) show up as extra LAN URLs after the real one. They're harmless,
+  since phones try URLs in order, but W8 could let the user hide them.
+- Firewall advice is in `docs/troubleshooting.md`.
+
 **Decided (2026-10-19): support both LAN and Tailscale.** Concretely:
 
 - The backend binds `0.0.0.0` when remote access is on, so it's reachable on both the LAN
@@ -260,14 +318,81 @@ Options, roughly in order of preference:
   recommend allowing it on public networks.
 - Desktop UI: Settings > Remote access shows the toggle, the port, the detected LAN and
   Tailscale URLs, "Pair a device" (QR), and the paired-device list.
+  **Done (2026-11-01, W8)** as a dialog from the sidebar footer (there is no app-wide
+  settings screen), shown only when this app runs the backend. Turning the toggle on or off
+  asks first, closes the dialog and restarts the backend. "Pair a device" shows the QR
+  (JSON `{urls, code, cert_sha256}`, dark on white in either theme) and the code as
+  `XXXX-XXXX` with a countdown. While a code is shown, the dialog checks for the new
+  device every 3 s, then hides the code. Each device shows when it was last seen, from
+  which IP, and a Revoke button.
 
-### 10.4 Discovery (optional)
+### 10.4 Discovery
 
-QR pairing already carries the URL. Optional mDNS advertisement (`_hypatia._tcp`) with
-the Flutter `bonsoir` package would survive DHCP IP changes. Without it, a changed desktop
-IP means re-scanning the QR code, or using the Tailscale MagicDNS name.
+QR pairing already carries the URL. mDNS advertisement (`_hypatia._tcp`) with the Flutter
+`bonsoir` package would survive DHCP IP changes. Without it, a changed desktop IP means
+re-scanning the QR code, or using the Tailscale MagicDNS name.
+
+**Planned, no longer optional (2026-11-26).** On the emulator run of W18, the laptop had
+moved networks since pairing (old addresses `131.159.204.128` and `172.23.96.1`, now
+`192.168.0.101`). The phone kept knocking on the stored addresses and couldn't connect
+until it was paired again. Tailscale wasn't running at pairing time, so it had no stable
+address to fall back to. A laptop that moves between networks is the normal case, so:
+- The desktop advertises `_hypatia._tcp` on the LAN while remote access is on. The TXT
+  record carries the certificate fingerprint (or a short ID derived from it).
+- When none of its stored addresses answer, the phone browses for the service and accepts
+  only an advertiser whose certificate matches the pinned fingerprint. The pin, not the
+  advertisement, is what's trusted. It then adds the found address to its list.
+- Also: the phone refreshes its stored address list from the desktop on each connection,
+  so addresses the desktop gains (such as Tailscale turned on later) are learned without
+  re-pairing.
+- The unreachable screen should hint at the cause ("your computer may be on a different
+  network") and offer Pair again directly.
+- Android: needs `CHANGE_WIFI_MULTICAST_STATE` and a multicast lock while browsing. iOS:
+  `NSBonjourServices` with `_hypatia._tcp`, plus the existing local network prompt.
+
+**Done (2026-11-27, W24), except the device run.**
+- **Computer** (`services/discovery.py`, started by `serve.py` once the phone listener is
+  up): advertises `Hypatia on <host>._hypatia._tcp.local.` with `zeroconf`, IPv4 only,
+  the HTTPS port, the LAN addresses (not Tailscale's), and TXT `fp` (the first 16 hex
+  characters of the certificate's SHA-256) and `v=1`. It re-checks the addresses every
+  30 s and updates the record when they change. No multicast (some VPNs, locked-down
+  networks) only logs a warning. `zeroconf` is LGPL-2.1, used unmodified as a pip
+  dependency (the packaged app installs backend packages on first run; nothing is
+  vendored), alongside its MIT `ifaddr`.
+- **`GET /api/devices/addresses`** (any authenticated client): the computer's current
+  URLs. The phone fetches it after every connection and keeps the computer's list, plus
+  any typed host name (the computer can't know it) and the address in use. Old LAN
+  addresses go, so a phone doesn't wait on each of them.
+- **Phone** (`services/desktop_discovery.dart`): when none of the stored addresses
+  answer, it browses with `multicast_dns` (pure Dart, no plugin) for 3 s, keeps the
+  advertisers whose `fp` matches, and tries their addresses with the usual pinned check,
+  so a copied ID gets nowhere. A found address that works is saved and tried first.
+  Android holds a multicast lock (`CHANGE_WIFI_MULTICAST_STATE`, channel
+  `hypatia/multicast` in `MainActivity.kt`) while browsing. Interfaces that can't join
+  the mDNS group (a VPN tunnel, a virtual adapter) are skipped, since one would make the
+  whole lookup fail; Windows also needed `reusePort` off.
+- **Unreachable screen**: says Hypatia looked on this network, suggests a different
+  network as the likely cause, and has **Pair again** (opens pairing, with Back).
+- **Checked live on this laptop's Wi-Fi**: the backend's advertiser was found by
+  zeroconf's own browser and by `discoverDesktop` (three runs in a row); a different
+  fingerprint found nothing.
+- **iOS: not working yet.** Raw multicast sockets need the
+  `com.apple.developer.networking.multicast` entitlement, which a free account can't
+  get, so discovery finds nothing there (harmlessly). It would need Apple's Bonjour
+  browser (`NWBrowser`) and `NSBonjourServices`; that's for the iOS step. The address
+  refresh works on iOS.
+- **Tests**: `tests/test_discovery.py` (the record, following address changes, no
+  multicast), `test_remote_access.py` (the addresses endpoint; advertising starts and
+  stops with the phone listener, never after a failed startup), and in
+  `test/connection_test.dart`: found on a new network, a found address failing the
+  pin, learning a gained address while keeping a typed name, and Pair again.
+- **Still to try on a device**: move the laptop to another Wi-Fi and open the app.
 
 ### 10.5 Make chat resilient to disconnects (bug)
+
+**Done (2026-10-28).** The v0.3.0 review fixes already kept commands running after a
+disconnect and reloaded history on reconnect. W1 finished it: every `complete` frame's
+`message_id` is the saved row's ID, and failures are saved to history as system messages.
 
 `_handle_ask_stream` and the other handlers in `chat.py` save the assistant message only
 after every chunk has been sent. If the socket drops mid-stream, `send_json` raises and the
@@ -277,6 +402,15 @@ assistant message, and have the client reload `/chat/history` on reconnect. Rela
 the `message_id` in the `complete` frame is a fresh `uuid4()`, not the saved row's ID.
 
 ### 10.6 Offline-safe study endpoints
+
+**Backend done (2026-11-01, W2).** `flashcard_reviews` (ORM `CardReview`) logs every
+rating with `client_review_id` (unique per card), `reviewed_at`, `received_at`, and the
+card's schedule just before the review. Undo now restores from that log instead of an
+in-memory dict, so it survives restarts and works from any device; repeating it walks
+back further. Old `reviewed_at` values are clamped to 30 days rather than rejected.
+Backups carry the log without the earlier schedules. Not done: the snapshot endpoint (the
+existing endpoints are enough for W18) and offline quiz grading, which is client-side
+work in W18.
 
 - `FlashcardReview` currently only takes `rating`, and the scheduler uses "now". Add
   optional `reviewed_at` (clamped: not in the future, not older than some limit such as
@@ -304,6 +438,46 @@ the `message_id` in the `complete` frame is a fresh `uuid4()`, not the saved row
   Android. Chunked or resumable uploads are a stretch item.
 - Consider warning before uploading large videos over cellular (`connectivity_plus`).
 
+**Done (2026-11-27, W21), except the device run.**
+- **No `background_downloader`.** It uploads through Android's WorkManager and iOS's
+  URLSession, which can't pin the computer's self-signed certificate. Its only option,
+  `Config.bypassTLSCertificateValidation`, turns checking off, is Android-only, and its
+  docs say it's for development and can't be used in release builds. That would undo
+  what pairing protects, so uploads stay in Dart, on the pinned connection.
+- **Android keeps the upload alive** with a small foreground service of our own
+  (`android/.../UploadService.kt`, channel `hypatia/upload_service`,
+  `services/mobile_uploads.dart`): an "Uploading to Hypatia" notification with the
+  file and a progress bar (updated once per whole percent), which keeps the process
+  running in the background, and a partial wake lock (3 hours at most) so a locked phone
+  keeps sending. Type `dataSync`; Android 15's 6-hour daily limit stops it via
+  `onTimeout`. A stop that arrives before the service has started waits until it has,
+  since stopping a foreground service before `startForeground` can crash. If Android
+  kills the app anyway, the upload is lost and Retry starts it again. No plugin was
+  added for this. iOS still pauses an upload a little after the app leaves the screen;
+  that's for the iOS step.
+- **Mobile data**: `startUpload` (in `add_file_button.dart`) is the one way phone
+  uploads start (picked files, photos, recordings, shares). At 50 MB or more on mobile
+  data without Wi-Fi (`connectivity_plus`; Tailscale shows up beside the real network),
+  it asks "Upload over mobile data? This is 320 MB, and the phone isn't on Wi-Fi."
+  Saying no to a share leaves its dialog open.
+- **Progress**: the top status strip shows "Uploading Lecture 3.mp4 · 42%" on every
+  layout, so a phone sees it from any tab, not only Sources.
+- **Opening sources on a phone** (the three pinning gaps from W16):
+  `services/media_proxy.dart` is a small HTTP server on 127.0.0.1 with a random token in
+  the path. The video player, PDF viewer and image loader on a phone fetch from it, and
+  it forwards GET/HEAD (with Range) to the computer over a pinned client with the
+  device token. libmpv's own TLS, pdfrx's downloader and the image loader's shared
+  client no longer need to trust the certificate, and a new pairing gets a new client.
+  Seeking works because the backend's `FileResponse` answers Range requests. Requests
+  without the token get 404; an unreachable computer, 502.
+- **Tests**: `test/mobile_uploads_test.dart` covers the keep-alive calls (including on
+  failure), size wording, the mobile-data question (no, yes, small file, Wi-Fi), the
+  status strip, and the proxy against a local server (token, Range, 404, 502).
+- **Still to try on a device**: a large upload with the screen locked and the app in
+  the background, the notification, the mobile-data question on real cellular, and
+  video, PDF and image sources opening from the phone.
+- **Not done**: chunked or resumable uploads (the stretch item).
+
 ### 10.8 Contract and tests
 
 - Update `docs/api-contract.yaml` and `schemas.py` (devices, pairing, auth errors, review fields).
@@ -318,6 +492,19 @@ the `message_id` in the `complete` frame is a fresh `uuid4()`, not the saved row
 ## 5. Frontend tasks (10B)
 
 ### 10.9 Add the platforms
+
+**Done (2026-10-28, W10).** Notes from doing it:
+- `flutter create` also upgraded `pubspec.lock` and rewrote `.metadata` without the desktop
+  platforms. Both were restored, and only the android/ios entries were added.
+- `compileSdk` is 37: `flutter_secure_storage` requires it, and Flutter's default is 36.
+  `android/build.gradle.kts` raises every plugin to 37 through `finalizeDsl`, because
+  `desktop_drop` and others declare older SDKs that their AndroidX dependencies reject.
+- `minSdk` stays at Flutter's default. No plugin's manifest needed more.
+- `INTERNET` is in the main manifest. The template only puts it in the debug and profile
+  ones. Cleartext and network-security config come with 10.3.
+- Launcher icons use a white background, because the glyph is transparent.
+- Several plugins still use the Kotlin Gradle plugin, which Flutter warns about
+  ("Built-in Kotlin"). It's a warning for now. Recheck when upgrading Flutter.
 
 - `flutter create --platforms=android,ios --org com.mattxgong --project-name hypatia .` in
   `frontend/`. The pubspec `name` is `frontend`, so set the IDs explicitly rather than relying
@@ -337,8 +524,44 @@ the `message_id` in the `complete` frame is a fresh `uuid4()`, not the saved row
 - `pubspec.yaml` `version: 0.2.0` has no build number. The stores need an increasing
   `versionCode`/`CFBundleVersion`, so pass `--build-number` in CI and keep `release.yml`'s
   tag-vs-pubspec check working.
+- **Flutter 3.50.1 upgrade (done 2026-11-27).** CI used `channel: stable`, which moved to
+  3.50.1 and failed with no code change, so CI was briefly pinned to 3.44.9. Then local
+  Flutter and the CI pin (`ci.yml`, `build-desktop.yml`) moved to 3.50.1 (Dart 3.14)
+  together:
+  - Material moved out of the SDK into the `material_ui` package, with its own
+    `ThemeData`. `dart fix --apply --code=migrate_design_widgets` switched every import,
+    and the vendored `flutter_markdown_plus` was switched by hand (it builds a style sheet
+    from the app's theme). Dependencies still on `package:flutter/material.dart` (math,
+    video controls, PDF viewer, QR scanner) get the app's colours and text styles through
+    `MaterialUiCompatibilityBridge` in `app.dart`'s builder, a temporary helper to remove
+    once they migrate.
+  - AGP 9.1.0 → 9.3.1, Gradle 9.3.1 → 9.5.0, Kotlin plugin 2.3.20 → 2.4.20 (the 3.50
+    template's versions), and built-in Kotlin on.
+  - `desktop_drop` 0.6.1 → 0.8.4, which skips the Kotlin Gradle Plugin under built-in
+    Kotlin. Flutter still prints the "applies KGP" warning for it; 0.9.2 silences that,
+    but 0.9 needs `cross_file` 0.4 and `image_picker` still pins 0.3. 0.9 also renames the
+    drop API (`onDragDone` → `onDrop`, typed items), so it's a small code change too.
+  - Gradle's heap went from 8 GB to 4 GB: the template's 8 GB ran this 16 GB laptop out of
+    memory. The `unnecessary_await_in_return` lint, now deprecated, was dropped.
+  - The iOS minimum went from 13.0 to 14.0, which `file_picker`'s Swift package needs.
+- **Toolchain (2026-11-27, W19):** Android Gradle Plugin 9.0.1 → 9.1.0 and Gradle 9.1.0 →
+  9.3.1. `flutter_local_notifications` 23 needs `androidx.core` 1.19, which needs AGP 9.1,
+  which needs Gradle 9.3.1. The debug APK builds.
 
 ### 10.10 Isolate desktop-only code
+
+**Done (2026-11-01, W12).** `utils/platform.dart` has the shared `isDesktop` check.
+- `BackendLauncher` and `window_manager` were already desktop-only in `main()`. On mobile
+  `backendLauncherProvider` stays null, and the base URL waits for 10.11.
+- `DropTarget` wraps the home screen only on desktop. Phones and tablets use the Add File
+  button.
+- Added `media_kit_libs_android_video` and `media_kit_libs_ios_video` next to the Windows
+  libs, so desktop builds are unchanged. macOS still has no bundled libmpv; that is a
+  desktop gap, not a mobile one.
+- No frontend code calls `/files/{id}/open`, so there is nothing to replace yet. 10.13/W20
+  adds the share sheet when sources open on mobile.
+- Every shortcut already has an on-screen control: the search bar (Ctrl+K), Create Class
+  (Ctrl+N), the panel collapse strips (Ctrl+B / Ctrl+J), and the search clear button (Esc).
 
 | Code | Issue on mobile | Action |
 |---|---|---|
@@ -363,6 +586,85 @@ the `message_id` in the `complete` frame is a fresh `uuid4()`, not the saved row
   reopen the chat socket, reload chat history (see 10.5), and resume task polling. Pause
   polling while the app is in the background.
 - Show a clear "Desktop offline" banner while keeping cached study content usable.
+
+**Done (2026-11-01, W16: the connection layer).** W17 adds the pairing UI on top.
+- `connectionProvider` (`providers/connection_provider.dart`) owns the pairing and the
+  status (checking / unpaired / connecting / connected / desktopUnreachable /
+  unauthorized). Like the desktop launcher, it sets `backendBaseUrlProvider` and
+  `backendApiTokenProvider` (token first), so the rest of the app needed no changes.
+  `remoteClientProvider` (set in `main()` when there's no launcher) switches it on.
+- **Addresses:** the last address that answered is tried first, then the rest in the QR's
+  order (LAN, then Tailscale). The check is `GET /api/classes` with the token, so one
+  pass proves the address, the certificate and the token. A connection error on any
+  request while connected re-checks the addresses, which moves to Tailscale when the LAN
+  drops (tested). An unreachable desktop is retried at 5 s, doubling up to 60 s.
+- **Pairing:** `pair()` redeems the code at the first address that answers, then stores
+  the URLs, token, pin and device in `flutter_secure_storage` (`SecureConnectionStore`). A
+  refused code fails at once instead of trying the other addresses. `forget()` unpairs.
+- **Pinning:** `PinnedCertificateOverrides` sets `HttpOverrides.global` with a
+  `badCertificateCallback` that accepts only the certificate whose SHA-256 the QR
+  carried. It covers Dio and the image loader. `WebSocket.connect`'s own client ignores
+  `HttpOverrides`, so the chat socket is handed a pinned client explicitly.
+- **401:** `ApiClient` takes `onUnauthorized` / `onUnreachable`. On a phone, any 401 moves
+  to "unauthorized", which asks to pair again.
+- **Lifecycle:** `ConnectionGate` (in place of the desktop's startup screens) pauses polling
+  while the app is hidden (`appInForegroundProvider`, checked by the task, file and study
+  job polls). On resume it re-checks the route and reconnects the chat socket at once
+  (`WebSocketService.reconnectNow`); chat history reloads on reconnect as before.
+- **Gate:** before the first connection it shows connecting / unreachable (with Try again
+  and Forget) / unpaired / pair-again screens. After that the app stays mounted and a
+  banner shows while the desktop is out of reach, so nothing open is lost (tested).
+  "Desktop offline" with cached study content waits for 10.14.
+- iOS: `NSLocalNetworkUsageDescription` is in `Info.plist`. Android already had `INTERNET`.
+- **Tested against the real backend** (`python -m app.serve`, throwaway Dart test, not
+  committed):
+  - Without the pin, and with a wrong pin, the self-signed certificate is refused.
+  - Pairing over the LAN URL stores the token, and API calls and the chat WebSocket work.
+  - After the desktop revokes the device, the next check reports "unauthorized".
+  - That run found the WebSocket ignoring the global pin; it's fixed.
+- **Known gaps:**
+  - Video playback on a phone: media_kit's libmpv does its own TLS and won't accept the
+    self-signed certificate.
+  - pdfrx's downloader hasn't been checked.
+  - Flutter's image loader keeps one shared `HttpClient`, so after re-pairing with a
+    different computer, images need an app restart.
+  - All three belong with W20/W21, where sources open on a phone. Fixed in W21 by a
+    loopback proxy (see 10.7).
+
+**Done (2026-11-02, W17: pairing UI).**
+- `PairingScreen` (`widgets/remote/pairing_screen.dart`) replaces the unpaired and
+  pair-again screens. It has a device name field (defaults: "Android phone", "iPad", ...),
+  shown on the desktop's device list, and two ways to pair:
+  - **Scan QR code** (`mobile_scanner`, QR only): anything that isn't a Hypatia pairing
+    QR gets a hint and scanning continues. Camera refused or missing says so and points
+    to typing the code. iOS has `NSCameraUsageDescription`; the plugin adds Android's
+    `CAMERA` permission.
+  - **Enter the code instead:** address (IP or host name, port defaults to 8765, any
+    scheme becomes https) and code (case, spaces and dashes ignored). A typed code has
+    no QR carrying the certificate fingerprint, so the phone fetches the certificate
+    the address presents and shows the start of its SHA-256 ("9B1E 43E5 756C F4E5").
+    The desktop now shows the same under the pairing code. The code is sent only after
+    the user confirms they match. "It's different" stops without sending anything.
+- `POST /api/devices/pair` now also returns the desktop's addresses, so a phone paired
+  by typing one address still falls back to the others (LAN, then Tailscale).
+- **Pair again (401):** the same screen with a "needs pairing again" title, and also
+  Forget this computer. The stored pairing stays until a new one succeeds.
+- The pre-connection screens get their own `Navigator`, for text fields' overlay. They
+  replace the router, so Android's Back steps back through the flow via
+  `didPopRoute`.
+- **In the app:** "Your computer…" (phone menu; sidebar footer on a tablet) shows the
+  address in use and all addresses, with Forget this computer.
+- The offline banner is a live region, so screen readers announce it.
+- **Tested:**
+  - Widget tests cover scanning, typing, a mismatched fingerprint, typing mistakes, a
+    wrong code, Back, re-pairing after a 401, forgetting, and a 360x560 phone.
+  - Against the real backend: the fingerprint the phone fetches matches the desktop's,
+    an address with nothing listening fails rather than hangs, and a typed lower-case,
+    dashed code pairs and learns the desktop's other addresses.
+- **On an Android emulator** (Pixel 8, Android 16, 2026-11-02): a typed code paired with the
+  desktop app (`flutter run -d windows`, Remote access on), and the app works over the
+  pinned connection. QR scanning by camera and the permission prompt are still to try on
+  a device.
 
 ### 10.12 Responsive layout
 
@@ -402,6 +704,94 @@ The 3-panel `Row` stays for expanded widths. Add Material 3 window-size classes:
   large rating buttons, with swipe-to-rate as an optional extra.
 - Widget tests at phone sizes (e.g. 390x844) and tablet sizes using `tester.view.physicalSize`.
 
+**Done (2026-11-01, W13: the shell).** `utils/window_size.dart` picks the size class from
+`MediaQuery.sizeOf` (the window). `HomeScreen` keeps the listeners, shortcuts, drop target
+and Back handling, and builds one of `screens/home/{compact,medium,expanded}_layout.dart`.
+- **Navigation state is in providers, not routes.** The page, the open deck or quiz and the
+  search were already providers. W13 added `compactDestinationProvider` (the bottom bar),
+  `secondaryPaneProvider` (the rail) and `searchOpenProvider`. A page "pushed" from the list
+  is the list replaced while `currentWikiPagePathProvider` is set. That makes a size-class
+  change a rebuild over the same state, with no route stack to translate between layouts.
+  go_router still owns `/class/:id` and its settings, which are now pushed (`openClassSettings`),
+  so Back returns to the Class.
+- **Back** (`_BackHandler`, a `PopScope` on the home route) steps out one level at a time:
+  search, then the open deck or quiz, then the open page, then (compact) back to the Wiki
+  tab. Only after that does it leave the app.
+- **Panes keep their state across size classes.** `HomePaneKeys` gives chat, the wiki page and
+  the open deck or quiz a GlobalKey each, so a rotation moves them rather than rebuilding them.
+  A review session, the quiz in progress and the chat scroll survive (tested). The compact tabs
+  sit in an `IndexedStack`, so switching tabs keeps them too. On a phone, opening a wiki page
+  no longer closes a review: each has its own tab.
+- **Compact:** app bar with the Class list, search and a menu (new/import class, class
+  settings, AI provider, theme, remote access on desktop, about); tabs Wiki / Chat / Study /
+  Sources; sources opened from a citation or the list are full-screen.
+- **Medium:** the rail picks Chat / Study / Sources for the secondary pane. The primary pane
+  holds the wiki, or the open deck or quiz beside the study list. The split has a 24 dp
+  handle with a visible grip and is saved like the expanded widths.
+- **Expanded:** unchanged, moved to `expanded_layout.dart`. The divider widget is now
+  `widgets/common/pane_divider.dart`, shared with the medium split.
+- The desktop window's minimum size dropped from 900x600 to 360x560, so all three layouts
+  can be tried by resizing it.
+- Tests: `test/responsive_layout_test.dart` covers the 4-size matrix, Back, rotation mid-review,
+  and the smallest window. That test found the chat starter cards overflowing a short screen;
+  they scroll now.
+- Left for W14: tap-target sizes in the lists, keyboard insets in chat, sheets, wide math and
+  tables. Left for W15: touch-friendly expanded dividers, the side-by-side source viewer, and
+  a physical or emulated tablet run.
+
+**Done (2026-11-01, W14: screen by screen).**
+- **Tap targets follow the platform.** The theme is left at its adaptive defaults (compact
+  density and shrink-wrapped targets on desktop, standard and padded on Android and iOS). The
+  hard-coded `VisualDensity.compact` and shrink-wraps are gone, so desktop looks the same and
+  phone rows reach 48 dp. Small icon buttons use `HypatiaTokens.iconButtonSize(context, n)`:
+  `n` with a mouse, 48 on touch. `HypatiaTokens.touch(context)` is the one check, read from
+  the theme, so a test picks the platform with `TargetPlatformVariant`.
+- **Flashcards:** on touch, four full-width 56 dp rating buttons without the keyboard hints,
+  a full-width Show answer button, and swipe-to-rate (left Again, right Good). The swipe reads
+  raw pointers, because the card's selectable text would otherwise win every horizontal drag.
+- **Headers fold in narrow panes** (`narrowPaneWidth`, 480, measured on the pane, since a
+  medium layout's panes get that narrow too). The deck header's actions go into a menu, the
+  graded quiz's buttons become icons, padding shrinks, and a quiz question's result badge
+  wraps under its title.
+- **Wide content:** tables size columns to content up to 320 dp and scroll sideways (a second
+  patch to the vendored markdown builder). Display math already scrolled.
+- **Chat:** scrolling the history dismisses the keyboard; the input stays above it (tested
+  with a 320 dp inset); on touch there's no "Enter to send" hint, since a phone's Enter makes
+  a new line, and sentences capitalise.
+- **Sheets:** a long-pressed source file opens a bottom sheet on a phone (`showActionMenu`
+  in `widgets/common/action_menu.dart`) and a menu elsewhere.
+- **Fixes the phone-size tests found:** centred error cards overflowed short panes and now
+  scroll; the AI provider dialog's title and Test Connection row overflowed; the class
+  settings usage stats now wrap.
+- No hover-only controls were found: every tooltip's control also works by tap, and file
+  actions have long-press.
+- Tests: `test/phone_screens_test.dart` (wide table, row heights on touch and desktop, sheet
+  vs menu, keyboard inset, every tab with content), plus phone cases in the study, provider
+  dialog and remote access tests. Two desktop review tests now pin `TargetPlatform.windows`.
+
+**Done (2026-11-01, W15: tablet polish), except the device run.**
+- **Expanded dividers on touch:** 24 dp handles with a visible grip, and 48 dp collapsed
+  strips (`constrainPanelWidths` takes the divider and strip widths). Desktop keeps 12 and 32.
+  The collapse buttons and shortcuts stay.
+- **Source beside the page:** on a touch screen in the expanded layout, a tapped citation
+  (from the page or from chat) opens in a `SourcePanel` beside the page or open deck, held in
+  `sideSourceProvider`. The dialog's body is the same `SourcePanel`. Close or Back shuts it.
+  Turning to portrait (or entering split-screen) moves an open side source into the dialog.
+  Desktop still opens citations in a dialog.
+- **Rotation and resize:** the reading position survives a layout change (tested). The
+  review session, the quiz in progress and the chat already did (W13). Android's
+  `configChanges` already lists orientation, screenSize, smallestScreenSize and
+  screenLayout, so rotation, split-screen and folding don't restart the activity.
+  `resizeableActivity` is at its default, and nothing locks orientation. iPad allows every
+  orientation, without `UIRequiresFullScreen`, so Split View and Slide Over work.
+- **Keyboards and trackpads:** shortcuts use Cmd on iPadOS as on macOS (tested). A mouse on a
+  tablet keeps right-click file menus and hover tooltips. Swipe-to-rate ignores the mouse.
+- **Test matrix:** the 4 sizes from 10.12 in `responsive_layout_test.dart`, phone screens in
+  `phone_screens_test.dart`, tablet behaviour in `tablet_test.dart`. Touch vs desktop is
+  picked with `TargetPlatformVariant`.
+- **Not done: the run on a physical or emulated Android tablet.** This machine has the
+  Android SDK but no system image or AVD, and its SDK licenses aren't accepted. Still to do.
+
 ### 10.13 Capture on mobile
 
 - **Files**: `file_picker` works on mobile. On iOS it copies the picked file into the app's
@@ -415,6 +805,45 @@ The 3-panel `Row` stays for expanded widths. Add Material 3 window-size classes:
 - **Share to Hypatia**: receive files or URLs from other apps (`share_handler` or
   `receive_sharing_intent`). On iOS this needs a Share Extension target and an **App Group**.
   That's the only place an App Group is needed.
+
+**Done (2026-11-27, W20), except the device run.**
+- **Add Files on a phone or tablet** opens a menu (a bottom sheet on a phone): Choose files,
+  Photos, Take a photo, Record a lecture. The chat panel's "Add files" opens the same menu.
+  The desktop still goes straight to the file picker.
+- **Photos and camera** (`image_picker`): JPEG at most 2500 px on the long edge, quality
+  90. They're uploaded as "Photo 2026-11-27 14.03.05.jpg", numbered " (2)" when several are
+  picked at once. File names must be unique per Class, and the plugins' own names mean
+  nothing. A format the desktop can't read (HEIC, say) is skipped, with a message. Photos
+  only become useful text once W4 adds OCR.
+- **Recording** (`record`, `widgets/capture/record_screen.dart`): mono AAC `.m4a` at 64
+  kbit/s, about 30 MB an hour. It has a timer that leaves out pauses, a level meter,
+  Pause/Resume, and Stop and add, which uploads "Recording … .m4a" for the desktop to
+  transcribe. Leaving mid-recording asks before discarding. Without the microphone it
+  explains instead.
+  - Android: `record` has no foreground service, and Android silences a backgrounded
+    app's microphone, so the screen stays on while recording (`wakelock_plus`) and the
+    screen says so. A microphone foreground service would let the screen lock; later.
+  - iOS: `UIBackgroundModes` `audio` lets recording go on with the screen locked.
+- **Share to Hypatia (Android):** `receive_sharing_intent`, with `SEND` and `SEND_MULTIPLE`
+  for any type. The activity is now `singleTask`, so a share opens the running app rather
+  than a second copy in the sharing app's task.
+  - A dialog lists what came, says which files Hypatia can't read, and asks for the Class
+    (the open one by default).
+  - Shared text and links are saved as "Shared note … .md". Hypatia doesn't fetch web
+    pages, so a bare link stays a link.
+  - The upload goes to the chosen Class, which then opens on Sources to show progress.
+  - Shares that launch the app wait as a flag until the home screen is built.
+  - iOS has no Share Extension yet (it needs an App Group; see §6.5).
+- iOS `Info.plist`: microphone and photo library descriptions; the camera description now
+  covers photos too.
+- **Tested:**
+  - the menu's choices
+  - a photo taken, several photos with numbering, and a HEIC skipped
+  - recording with pause, discarding mid-recording, and the microphone refused
+  - a share going to another Class with a note and an unreadable file
+  - a share arriving while the app is open
+- **Not yet tried on a device:** the photo picker, the camera, a real recording (and
+  whether the screen-on approach holds up for an hour), and sharing from another app.
 
 ### 10.13a Local OCR in ingestion (backend, decided 2026-10-19)
 
@@ -435,8 +864,58 @@ no text layer (it's cheap to include, and it helps desktop users too).
   dependency for users, whereas Tesseract would be a second "install ffmpeg"-style
   prerequisite. Confirm that the license, wheel availability on Windows, macOS (arm64), and
   Linux, and the lockfile all work under `--universal --python-version 3.11`.
-- **Handwriting**: none of the local engines handle handwriting well. Set expectations in
-  the UI ("printed text works best"). A vision-LLM option for handwriting can come later.
+- **Evaluation (2026-11-01, W3): RapidOCR, provisionally.** Script:
+  `spikes/ocr-eval/eval_ocr.py` (`generate` makes labelled images; `run` scores every
+  engine it finds on a folder, labelled or not).
+  - 16 generated images (handout, small print, JPEG q35, angled page, angled with shadow,
+    4° skew, blur, slide, projector photo, marker whiteboard and its photo, handwriting
+    fonts, code, low light, sideways via EXIF). RapidOCR 3.10 (PP-OCRv6 small models) read
+    15 perfectly and dropped one character in the 16th: mean CER 0.001, about 1 s per
+    image on this laptop's CPU. These are rendered fonts, not real photos or real
+    handwriting, so they show it copes with the distortions, not how it does on a phone
+    photo of a real board.
+  - **Real photos (2026-11-26):** 9 phone photos of handwritten notebook pages, all of
+    them handwriting. They are a clean shot of one cursive page, the same page blurred
+    (3 levels) and in low light (level 1), and three other pages in low light or under a
+    shadow. The pages weren't committed (`data/` and `samples/` are gitignored).
+    Transcriptions were written for the cursive page and for the neat shadowed page.
+    RapidOCR 3.10, about 1.6 s per image:
+
+    | Photo | CER | WER | Notes |
+    |---|---|---|---|
+    | Neat handwriting, shadowed | 0.07 | 0.23 | Reads almost perfectly. One line came out reversed ("mupt" for "Input"), as if read upside down |
+    | Cursive, clean | 0.12 | 0.33 | Misreads like "andered", "compeises", "feaple"; the Hindi words are dropped |
+    | Cursive, low light 1 | 0.19 | 0.38 | |
+    | Cursive, blur 1 / 2 | 0.25 / 0.21 | 0.52 / 0.54 | |
+    | Cursive, blur 3 | 1.00 | 1.00 | Nothing read. Unreadable to a person too |
+    | Other pages (low light 2/3, shadow 2) | not scored | | Read by eye: mostly right, with the same kinds of errors |
+
+    Takeaway: much better on handwriting than expected. Neat handwriting is good enough
+    for the LLM to build wiki pages from. Cursive gives the gist with a word in three
+    wrong, which an LLM summary tolerates but quoting doesn't. Printed text was only
+    tested on the 16 generated images, so a few real printed photos are still worth
+    adding. Tesseract wasn't installed; on handwriting it is generally weaker than
+    PP-OCR, so the comparison wasn't pursued. Confirmed 2026-11-27.
+    W4 should turn on RapidOCR's text-direction classifier, or try 0° and 180° when
+    confidence is low, because of the reversed line.
+  - Install: Apache-2.0 for code and models (models from PaddleOCR, see its
+    `MODEL_LICENSES.md`), models bundled in the wheel, no download at runtime. It adds
+    `opencv-python-headless` (~113 MB installed, the bulk), `shapely`, `pyclipper`,
+    `omegaconf` and a few small packages. `onnxruntime`, `numpy` and Pillow are already
+    dependencies. The universal lock resolves with `--python-version 3.11`, and
+    binary-only resolution finds wheels for Windows x64, Linux x64/arm64 and macOS arm64
+    (macOS 14+).
+  - Intel Macs: `onnxruntime` has no x86_64 macOS wheels after 1.23, and the lock already
+    pins a newer one for faster-whisper. That's an existing gap, not one OCR adds.
+  - Runtime: about 1 s to load; memory peaked near 580 MB on a 2500 px image, then settled
+    around 150 MB. W4 should run OCR one image at a time in a worker thread, and could
+    lower the downscale to 2000 px if memory matters.
+  - Windows: a deep venv path can exceed 260 characters in `onnxruntime`'s package tree
+    when long paths are off. The backend's venv path is short enough today, and the
+    package is already installed there.
+- **Handwriting**: better than expected with RapidOCR (see the real-photo results above):
+  neat handwriting reads well, cursive gets the gist. Say so in the UI ("printed text and
+  neat handwriting work best"). A vision-LLM option for cursive can come later.
 - **Pipeline**: correct the EXIF orientation (Pillow), downscale very large photos (for
   example to a 2500 px long edge), optionally convert to grayscale, run OCR, then write
   the markdown (`converted/<file_id>.md`) with the OCR text plus a note that it's OCR
@@ -449,6 +928,45 @@ no text layer (it's cheap to include, and it helps desktop users too).
   rotation and downscaling; e2e coverage of upload image → converted markdown → wiki page.
 - **Docs**: if Tesseract is chosen, update `CLAUDE.md` (setup reminder next to ffmpeg),
   `scripts/setup.sh`, `docs/troubleshooting.md`, and the master plan's Assumptions.
+
+**Done (2026-11-27, W4).**
+- **Engine**: `rapidocr` 3.10 in `pyproject.toml`; the lock adds `opencv-python-headless`,
+  `shapely`, `pyclipper`, `omegaconf` and `colorlog`. `pypdfium2`, which was only there
+  through `markitdown[pdf]`, is now a direct dependency because scanned PDFs render with it.
+- **Direction classifier off.** Measured on the labelled real photos, the classifier was
+  what reversed the "Input" line, and with it off 4 of the 5 readable photos scored better:
+  the shadowed neat page went from 0.07 to 0.04 CER, low light from 0.19 to 0.15, blur 1
+  from 0.25 to 0.19, blur 2 from 0.21 to 0.17. The clean cursive page got worse, from 0.12
+  to 0.14. Generated images were unchanged. Instead, an image whose mean confidence is under 0.8 is read again at
+  180 degrees and the better reading kept. Upright pages scored 0.83 or more, the same
+  pages flipped 0.70 or less.
+- **`services/ocr.py`**: `prepare_image` (EXIF orientation, RGB, 2500 px long edge, a GIF's
+  first frame), `read_image` (one image at a time behind a lock, lines under 0.5
+  confidence dropped), and `_layout`, which joins boxes on the same row with a space and
+  starts a paragraph after a gap taller than most lines. `OCR_AVAILABLE` is the
+  availability flag; the engine loads on first use (about 1 s).
+- **Images** (`file_converter._convert_image`): the markdown is the text under a one-line
+  note that it's OCR output, and `metadata_json["ocr"]` keeps the mean confidence, line
+  count and whether it was turned. **An image with no readable text fails conversion**
+  with the reason ("No text could be read from this image. Printed text and neat
+  handwriting in good light read best."). The image stays stored and viewable, and the
+  wiki gets no empty source to write about. That replaces the plan's "store with a note";
+  the same goes for OCR missing.
+- **Scanned PDFs**: a page with under 10 visible characters from pdfminer is rendered
+  (2000 px long edge) and read by OCR, under its `**[Page N]**` marker with a note line.
+  `metadata_json["ocr_pages"]` lists those pages. Without OCR the page stays empty, as
+  before.
+- **App**: the Photos and Take a photo options say "Hypatia reads the text. Printed text
+  and neat handwriting work best." (`ActionMenuItem.detail`).
+- **Not done**: an OCR language setting. The bundled PP-OCR model reads English and
+  Chinese together; other languages need other recognition models, so it waits until
+  someone asks. No progress for long scanned PDFs (about 1-2 s a page). Tesseract wasn't
+  chosen, so setup.sh and the master plan's assumptions don't change.
+- **Tests**: `tests/test_ocr.py` (layout, EXIF and downscaling, a GIF, printed text, an
+  upside-down page, image conversion, no text, a broken file, OCR missing, a two-page
+  scanned PDF) renders its text with Pillow's bundled font, so there are no fixture files.
+  `tests/e2e/test_photo_ingest.py`: upload a photo → OCR → the text reaches the ingest
+  prompt and a page is created; a blank photo is kept with the reason.
 
 ### 10.14 Offline study cache and review queue
 
@@ -465,6 +983,73 @@ no text layer (it's cheap to include, and it helps desktop users too).
 - Mark cached content as stale when its `page_hashes` no longer match (the server already
   computes `out_of_date`).
 
+**Done (2026-11-03, W18).**
+- **Kept on the phone** (`services/offline_store.dart`):
+  - `ApiClient` saves the last answer to each study and wiki read: classes, files, wiki
+    tree and pages, chat history, decks, cards, quizzes. It gives that answer back when
+    the desktop doesn't answer.
+  - The files are JSON under `getApplicationSupportDirectory()/offline`, one per request,
+    written aside and renamed so a crash can't leave half a file.
+  - Wiki pages are kept as they are read. Every connection also fetches each deck's cards
+    and each quiz with its answer keys, so everything is ready before the phone goes
+    offline.
+  - The desktop app keeps nothing (an in-memory store).
+- **The queue** (`providers/study_sync_provider.dart`): every rating and quiz attempt goes
+  through it, on the desktop too, where it simply empties at once.
+  - Each item gets a client ID and the time it was made, is saved to disk, and is sent
+    in order.
+  - Sending stops at the first item that gets no answer, a 5xx, a 401 or a 429.
+  - An item the desktop refuses (a deleted card, say) is dropped, and its reason is shown.
+  - Undo takes a rating back off the queue if it hasn't been sent; otherwise it undoes it
+    on the desktop, waiting for one that is still on its way.
+  - Tested: ratings made offline survive a restart and are sent once each, in order, with
+    their original times.
+- **Due cards offline** are worked out from the kept cards, the way the desktop picks them:
+  started cards that are due by now, then up to 20 unseen ones. 20 is the desktop's
+  default daily new-card limit, which the phone can't ask for offline. Cards rated on the
+  phone are left out, and deck due counts drop by them.
+  - No SM-2 port: a card rated Again offline doesn't come back until the next sync.
+  - A known approximation: unseen cards introduced earlier that day on another device
+    don't count against the 20.
+- **Quizzes offline:**
+  - `GET /quizzes/{id}?include_answers=true` adds each question's answer key and
+    explanation, and phones always ask for it.
+  - `services/quiz_grading.dart` follows `grading.py`. Dart has no Unicode decomposition, so
+    accents are folded from a table of accented Latin and Greek letters. The desktop's
+    grading test cases run against it.
+  - An attempt graded on the phone is marked pending: it shows a notice, and "Review my
+    mistakes" is hidden until the desktop has it.
+  - Short answers can be self-checked offline. The verdict goes along as `self_grade`, which
+    the desktop accepts as is. Unchecked short answers are graded on the desktop when sent.
+  - Backend: `quiz_attempts.client_attempt_id`, unique per quiz, so a replayed attempt is
+    saved once. `submitted_at` is clamped like a review's `reviewed_at`, and is saved as the
+    attempt's `created_at`.
+- **Opening offline:** with a pairing and a kept class list, an unreachable desktop no longer
+  blocks the app. It opens under the offline banner, which also counts the results waiting
+  to be sent. Before the first connection, the app's requests go to the desktop's address
+  rather than the phone's own.
+- **Each time the desktop is reached** (`ConnectionGate`), the queue is flushed, then what's
+  kept for offline use is refreshed and the deck and quiz lists reload.
+- **Not done:**
+  - Kept wiki pages are never pruned: they are small, and the plan is to watch real use.
+  - Stale marking offline uses the `stale` flags as of the last sync.
+  - Generating, editing and deleting still need the desktop (they show the usual error).
+- **Emulator run in airplane mode (2026-11-26): passed.** Ratings and a quiz taken offline
+  worked, the app reopened offline, and on reconnecting the results reached the desktop
+  once. The run found two problems outside W18:
+  - Inline math wider than a phone line overflowed (in a quiz option). Fixed:
+    `markdown_math.dart` splits inline formulas where TeX breaks lines, so they wrap. A
+    part with no break point that is still too wide is scaled down to the line, keeping
+    its baseline.
+  - The phone had to be paired again after the laptop changed networks (see 10.4, which
+    made W24 planned).
+  - Tabs seemed to switch while scrolling a quiz, and the app once closed. The cause was
+    Android's Back edge swipe, made by accident while dragging with the mouse: Back steps
+    from the quiz to the study list, to the Wiki tab, then out of the app. Fixed: Back from
+    a quiz with answers not yet submitted asks first ("Leave this quiz?"). Answers in
+    progress are saved to the offline store (`quiz-draft:<id>`) as they change, so they
+    survive the app closing. They're cleared on submit or Retake.
+
 ### 10.15 Notifications (local, not FCM)
 
 - `flutter_local_notifications`: schedule a daily "N cards due in <Class>" reminder at a
@@ -476,6 +1061,45 @@ no text layer (it's cheap to include, and it helps desktop users too).
   APNs/FCM credentials, so they're out of scope for Option A. Show them on the next app open.
 - Background sync (`workmanager` / iOS `BGAppRefreshTask`) is best-effort, and iOS may never
   run it. Don't build features that depend on it. Sync on app open and resume is enough.
+
+**Done (2026-11-27, W19).**
+- **Setting:** "Study reminders…" (phone menu; a bell in the sidebar footer on a tablet).
+  It's off by default, at 6 pm, saved in shared preferences. Turning it on asks for
+  notification permission (Android 13+, iOS). If that's refused, it stays off and says
+  how to allow it.
+- **One reminder a day, not one per Class:** "22 cards due", with "Biology: 2 · Deep
+  Learning: 20" (or "In Biology" for one Class). Days with nothing due get none.
+- **Planned from the kept cards** (`providers/study_reminders_provider.dart`,
+  `planReminders`): the cards each sync stores for offline use, counted the way the
+  desktop does. That's started cards due by the reminder time, plus up to 20 unseen.
+  Ratings still queued on the phone are left out.
+  - The next 7 days are scheduled as separate one-off reminders, so they keep coming if
+    the app isn't opened. Later days count cards as they stand, so they grow, which is
+    right while nothing is studied.
+  - They're planned again 2 s after the app starts, after each sync, and whenever a
+    rating is queued or sent.
+  - Times are built from the wall clock, so 6 pm stays 6 pm across a daylight-saving
+    change.
+- **Notifications** (`services/study_notifications.dart`):
+  - `flutter_local_notifications` with `inexactAllowWhileIdle`, so no exact-alarm
+    permission is needed.
+  - Instants are passed as UTC `TZDateTime`s, so no time zone database is loaded.
+  - Android: core library desugaring, `RECEIVE_BOOT_COMPLETED`, and the plugin's
+    scheduled and boot receivers, so reminders survive a reboot. The plugin's manifest
+    brings `POST_NOTIFICATIONS`.
+  - iOS: the notification center delegate is set in `AppDelegate.swift`. iOS's limit of
+    64 pending notifications is far off at 7.
+  - The desktop app and tests get a no-op version.
+- **Tapping a reminder** opens the Study tab, including when it launched the app. The
+  request is kept as a flag until the home screen is built.
+- **Tested:**
+  - the plan's counts, the 20-card cap, a time already past today, days with nothing
+    due, and ratings still queued
+  - permission refused or granted, a new time, and turning reminders off
+  - a tap opening the Study tab
+- **Not tried yet on the emulator:** the permission prompt, a reminder firing, and the
+  reboot receiver. The notification icon is the launcher icon; Android may show it as a
+  plain silhouette, so a monochrome icon is worth adding before release.
 
 ---
 
@@ -494,7 +1118,8 @@ no text layer (it's cheap to include, and it helps desktop users too).
 - `NSLocalNetworkUsageDescription`: required. iOS 14+ shows a local-network prompt the first
   time the app contacts a LAN address. If the user denies it, connections fail silently,
   so detect that and explain it.
-- `NSBonjourServices` (`_hypatia._tcp`) only if mDNS discovery (10.4) ships.
+- `NSBonjourServices` (`_hypatia._tcp`), with an `NWBrowser` discovery: mDNS (10.4) shipped
+  for Android with raw sockets, which iOS allows only with a multicast entitlement.
 - `NSAppTransportSecurity` > `NSAllowsLocalNetworking = true` for LAN HTTP. Don't use
   `NSAllowsArbitraryLoads`.
 - `NSCameraUsageDescription` (QR scanning and photos), `NSPhotoLibraryUsageDescription`,
@@ -694,7 +1319,7 @@ Tasks are split where one part can start much earlier than the rest (for example
 | W21 | 10.7 mobile uploads: progress UI, `background_downloader`, cellular warning | frontend | W16, W20 | 2-3 d |
 | W22 | 10C-release: `build-android.yml`, keystore secrets, signed APK + SHA-256 on tag | CI | W11 | 1-2 d |
 | W23 | Docs: `CLAUDE.md`, README, troubleshooting (firewall, Tailscale, tray on GNOME, OCR) | docs | lands with each item; final pass at the end | 1 d |
-| W24 | (Optional) 10.4 mDNS discovery | both | W7, W17 | 2 d |
+| W24 | 10.4 discovery: mDNS advertise/browse (fingerprint-checked), refresh stored addresses on connect | both | W7, W17 | 2-3 d |
 
 Phase 11 work folded in (see [11-study-and-ux.md](./11-study-and-ux.md), "Ordering
 relative to Phase 10"):
@@ -781,7 +1406,7 @@ Each milestone ends with the full CI check set green (`ruff`, `mypy`, `pytest`,
 | **M3 Phone and tablet layouts** | W14, W15 | All screens are usable at 390x844, 800x1280, and 1280x800; rotation and split-screen keep state; the widget-test matrix passes. | ~6 wk / ~9 wk |
 | **M4 Offline study** | W18, W19 | In airplane mode: review due cards and take a quiz (deterministic grading). On reconnect the queue flushes exactly once, and intervals match an online review. A daily "cards due" notification fires. | ~6.5 wk / ~10 wk |
 | **M5 Capture** | W4, W20, W21 | A photographed printed page becomes a wiki source with readable text. A recorded lecture is transcribed on the desktop. Sharing a PDF from another app uploads it. A large video upload shows progress and survives backgrounding. | ~7.5 wk / ~11.5 wk |
-| **M6 v1 release (Android)** | W22, W23 (W24 optional) | Tagging `v*` publishes a signed APK + SHA-256. A fresh install → pair → use works by following the docs alone. | ~8 wk / ~12 wk |
+| **M6 v1 release (Android)** | W22, W23, W24 | Tagging `v*` publishes a signed APK + SHA-256. A fresh install → pair → use works by following the docs alone. | ~8 wk / ~12 wk |
 | **Later: iOS** | §6.5 steps 2-5 | CI-built IPA installed via `xtool install` on a free Apple ID, and the app works without the Share Extension. | +1-2 wk |
 
 The two-track column assumes tracks A/B and C/D run concurrently (for example, you on one,
@@ -826,11 +1451,22 @@ lifetime (system tray), image OCR (local engine), tablets (first-class), doc loc
 
 Still open:
 
-1. **PWA**: still worth pursuing, now that native Android distribution is decided? (Probably not.)
-2. **OCR engine**: RapidOCR (pip only) vs Tesseract (system binary). Decide after the
-   sample-photo evaluation in 10.13a.
-3. **Final app identifier**: keep `com.mattxgong.hypatia` permanently? Confirm before
+1. **Final app identifier**: keep `com.mattxgong.hypatia` permanently? Confirm before
    sharing APKs beyond your own devices (see 10.9).
+
+Resolved 2026-11-27: **OCR engine is RapidOCR**, for now. On real phone photos of
+handwritten pages it read neat handwriting with 7% character error and cursive with 12%
+(see 10.13a). A few real photos of printed pages are still worth a quick run (W4 is done).
+
+Resolved 2026-11-26: **no PWA for v1.** A web client would need web versions of what the
+native app now relies on: file storage for the offline cache and study queue, secure
+token storage, certificate pinning, and video playback. It would also need a token in the
+WebSocket URL, and a trusted certificate, because browsers can't pin the self-signed one.
+iOS also limits PWA background work and notifications, which offline study and reminders
+need. The backend and API don't depend on this, so a web client can still be added later.
+Reopen it if an iPhone becomes a target: then the choice is the paid Apple Developer
+account versus a PWA over Tailscale HTTPS, since a free Apple ID's sideloaded app expires
+after 7 days.
 
 Resolved 2026-10-19 (second round): close-to-tray only while remote access is on, no
 in-app lock, public repo, free Apple ID for iOS, `com.mattxgong.hypatia` as the initial

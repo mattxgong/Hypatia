@@ -204,6 +204,28 @@ flutter run -d windows
 
 ---
 
+## Android build fails with `Read timed out`
+
+**Symptom**: `flutter build apk` runs for a long time, then fails with
+`Could not download ... Read timed out`, usually for Flutter's engine jars
+(`io.flutter:arm64_v8a_debug` and the like) from `storage.googleapis.com`.
+
+**Cause**: The first build after a Flutter or Android Gradle Plugin upgrade
+downloads a few hundred MB. Gradle gives up on a download that stalls for
+about 30 seconds, which a slow or unsteady connection hits.
+
+**Solution**: Run the build again. Flutter retries once by itself, and what
+finished downloading is cached, so each attempt gets further. On a slow
+connection, give Gradle longer in your own `~/.gradle/gradle.properties`
+(not the project's):
+
+```properties
+systemProp.org.gradle.internal.http.socketTimeout=300000
+systemProp.org.gradle.internal.http.connectionTimeout=300000
+```
+
+---
+
 ## Wiki pages are empty after upload
 
 **Symptom**: Files upload successfully but no wiki pages are generated.
@@ -215,6 +237,22 @@ flutter run -d windows
 1. Check that your LLM provider is configured correctly (see "LLM API key invalid" above).
 2. Check the backend logs at `~/.hypatia/logs/hypatia.log` for LLM-related errors.
 3. Try running `/rebuild` in the chat panel to regenerate wiki pages from existing sources.
+
+---
+
+## "No text could be read from this image"
+
+**Symptom**: A photo or image upload shows this error, and nothing is added to the wiki.
+
+**Cause**: Hypatia reads the text in images with local OCR (RapidOCR). It found no text it
+was confident about: the photo is blurred, too dark, or has no text (a diagram, say).
+Printed text and neat handwriting in good light read best; cursive reads with some
+mistakes.
+
+**Solution**: Take the photo again closer, in better light and in focus, then delete the
+failed upload and add the new one. A scanned PDF works the same way: pages without a text
+layer are read by OCR, and the converted text marks them. If the error instead says OCR
+isn't installed, reinstall the backend's packages (see "Backend won't start" below).
 
 ---
 
@@ -278,6 +316,28 @@ flutter run -d windows
 **Symptom**: Anki shows the header lines as cards, or cloze cards import as plain text.
 
 **Solution**: Export with **Export for Anki** (not CSV) and import the `.anki.txt` file through **File > Import** in Anki 2.1.55 or later, which reads the file's header lines to pick the Basic and Cloze note types. The CSV export is meant for Quizlet and other tools that take plain front/back columns.
+
+---
+
+## Phone can't connect with remote access on
+
+**Symptom**: Remote access is on, but a paired phone can't reach the desktop, or Windows asked whether to allow Python through the firewall.
+
+**Cause**: Remote access listens for phones on port 8765 on every network interface. The first time, Windows Defender Firewall asks whether to allow that. A blocked prompt, or a network marked **Public**, keeps phones out.
+
+**Solution**: Allow it on **Private networks** only. Never allow it on public networks such as café or campus Wi-Fi; use Tailscale there instead. If you dismissed the prompt, allow Python in **Windows Security > Firewall & network protection > Allow an app through firewall**, for Private networks only. Mark your home network as Private in its Wi-Fi properties. The phone and the computer must be on the same network, or on the same tailnet with the Tailscale app connected on the phone. If another program uses port 8765, the backend won't start with remote access on; free the port or turn remote access off.
+
+**After the computer changes networks**: the phone first tries the addresses it knows, then looks for the computer on its current network (mDNS, `_hypatia._tcp`) and connects if the certificate matches the one it paired with. Some networks block that (many campus and office networks, and guest Wi-Fi), and so does a firewall that blocks UDP port 5353 for Python. Then use Tailscale, or tap **Pair again** on the phone. Every connection also teaches the phone the computer's current addresses, so turning Tailscale on later needs no new pairing.
+
+---
+
+## Hypatia keeps running after closing the window
+
+**Symptom**: Closing the window doesn't quit Hypatia, or you can't find the window again.
+
+**Cause**: While remote access is on, closing the window keeps Hypatia running so paired phones stay connected. On Windows and macOS it goes to the system tray (menu bar); on Linux the window minimizes instead, because GNOME shows no tray icons without the AppIndicator extension.
+
+**Solution**: Click the Hypatia tray icon to open it, or right-click it and choose **Quit Hypatia**. On Linux, restore it from the taskbar or dock; to see the tray icon on GNOME, install the "AppIndicator and KStatusNotifierItem Support" extension. To make closing quit again, turn remote access off. If Linux reports a missing `libayatana-appindicator3` library at startup, install `libayatana-appindicator3-1` (see the README).
 
 ---
 

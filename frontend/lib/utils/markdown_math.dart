@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -146,20 +147,24 @@ class _MathBuilder extends MarkdownElementBuilder {
       );
     }
     // A Text wrapper lets the markdown builder merge the math into the
-    // surrounding paragraph instead of breaking the line around it.
+    // surrounding paragraph instead of breaking the line around it. Split
+    // where TeX would break a line (after top-level relations and operators),
+    // each part is its own span, so a long formula wraps like words do.
+    final padding = EdgeInsets.symmetric(vertical: _halfLeading(style));
     return Text.rich(
       TextSpan(
         children: [
-          WidgetSpan(
-            alignment: PlaceholderAlignment.baseline,
-            baseline: TextBaseline.alphabetic,
-            // Tall math (fractions) grows its line; this keeps a text-like gap
-            // to neighbouring lines.
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: _halfLeading(style)),
-              child: math,
+          for (final part in display ? [math] : math.texBreak().parts)
+            WidgetSpan(
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              // Tall math (fractions) grows its line; this keeps a text-like
+              // gap to neighbouring lines.
+              child: Padding(
+                padding: padding,
+                child: _ShrinkToLine(child: part),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -168,5 +173,79 @@ class _MathBuilder extends MarkdownElementBuilder {
   static double _halfLeading(TextStyle style) {
     final fontSize = style.fontSize ?? 14;
     return fontSize * ((style.height ?? 1.2) - 1).clamp(0.25, 1.0) / 2;
+  }
+}
+
+/// Scales its child down, keeping its baseline, when it's wider than the
+/// line: a part of a formula with no break point in it (one long product,
+/// say) on a phone. A horizontal scroll would lose the baseline that keeps
+/// inline math level with the words around it.
+class _ShrinkToLine extends SingleChildRenderObjectWidget {
+  const _ShrinkToLine({required Widget super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderShrinkToLine();
+}
+
+class _RenderShrinkToLine extends RenderProxyBox {
+  double _scale = 1;
+
+  @override
+  void performLayout() {
+    final child = this.child!;
+    child.layout(
+      BoxConstraints(maxHeight: constraints.maxHeight),
+      parentUsesSize: true,
+    );
+    final width = child.size.width;
+    _scale = constraints.hasBoundedWidth && width > constraints.maxWidth
+        ? constraints.maxWidth / width
+        : 1;
+    size = constraints.constrain(child.size * _scale);
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) {
+    final distance = child!.getDistanceToActualBaseline(baseline);
+    return distance == null ? null : distance * _scale;
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final natural = child!.getDryLayout(
+      BoxConstraints(maxHeight: constraints.maxHeight),
+    );
+    final scale =
+        constraints.hasBoundedWidth && natural.width > constraints.maxWidth
+        ? constraints.maxWidth / natural.width
+        : 1.0;
+    return constraints.constrain(natural * scale);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_scale == 1) return super.paint(context, offset);
+    layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      Matrix4.diagonal3Values(_scale, _scale, 1),
+      super.paint,
+      oldLayer: layer is TransformLayer ? layer as TransformLayer? : null,
+    );
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      result.addWithPaintTransform(
+        transform: Matrix4.diagonal3Values(_scale, _scale, 1),
+        position: position,
+        hitTest: (result, position) =>
+            super.hitTestChildren(result, position: position),
+      );
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.scaleByDouble(_scale, _scale, 1, 1);
   }
 }

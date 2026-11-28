@@ -6,6 +6,7 @@ import csv
 import io
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -23,6 +24,7 @@ from app.errors import LLMUnavailableError
 from app.main import app
 from app.models.db_models import (
     Base,
+    CardReview,
     Class,
     Deck,
     Flashcard,
@@ -240,7 +242,10 @@ class TestReview:
 
         remaining = (await client.get(f"{base}/due", params={"limit": 500})).json()
         assert due[0]["id"] not in {c["id"] for c in remaining}
-        assert (await client.get(base)).json()["due_count"] == deck["card_count"] - 1
+        after = (await client.get(base)).json()
+        assert after["due_count"] == deck["card_count"] - 1
+        assert deck["next_due_at"] is None  # nothing studied yet
+        assert after["next_due_at"] == reviewed["due_at"]
 
     async def test_invalid_rating(self, client: AsyncClient, class_id: uuid.UUID) -> None:
         deck = await _generate_deck(client, class_id)
@@ -391,7 +396,8 @@ class TestQuizzes:
         assert quiz["question_count"] == len(quiz["questions"]) > 0
         assert quiz["settings_json"]["ai_grading"] is True
         assert quiz["settings_json"]["seed"] == 4
-        assert all("answer_json" not in q and "answer" not in q for q in quiz["questions"])
+        # Answer keys only go to a phone that asks, to grade offline.
+        assert all("answer_json" not in q and q["answer"] is None for q in quiz["questions"])
 
         async with session_factory() as session:
             rows = await session.scalars(
@@ -424,6 +430,58 @@ class TestQuizzes:
 
         assert (await client.delete(base)).status_code == 204
         assert (await client.get(base)).status_code == 404
+
+    async def test_answer_keys_for_offline_grading(
+        self, client: AsyncClient, class_id: uuid.UUID
+    ) -> None:
+        quiz = (
+            await client.post(
+                f"/api/classes/{class_id}/quizzes/generate",
+                json={"count": 4, "question_types": ["mcq", "tf"], "seed": 4},
+            )
+        ).json()
+
+        url = f"/api/classes/{class_id}/quizzes/{quiz['id']}"
+        keyed = (await client.get(url, params={"include_answers": "true"})).json()
+
+        for q in keyed["questions"]:
+            assert q["answer"] is not None
+            assert ("choice" if q["question_type"] == "mcq" else "value") in q["answer"]
+        assert all(q["answer"] is None for q in (await client.get(url)).json()["questions"])
+
+    async def test_an_offline_attempt_is_saved_once_at_its_time(
+        self, client: AsyncClient, class_id: uuid.UUID
+    ) -> None:
+        quiz = (
+            await client.post(
+                f"/api/classes/{class_id}/quizzes/generate",
+                json={"count": 3, "question_types": ["tf"], "seed": 4},
+            )
+        ).json()
+        url = f"/api/classes/{class_id}/quizzes/{quiz['id']}/attempts"
+        taken = datetime.now(UTC) - timedelta(hours=5)
+        body = {
+            "answers": {quiz["questions"][0]["id"]: {"value": True}},
+            "submitted_at": taken.isoformat(),
+            "client_attempt_id": "phone:attempt-1",
+        }
+
+        first = await client.post(url, json=body)
+        replay = await client.post(url, json=body)
+
+        assert first.status_code == replay.status_code == 201
+        assert first.json()["id"] == replay.json()["id"]
+        assert len((await client.get(url)).json()) == 1
+        saved_at = datetime.fromisoformat(first.json()["created_at"])
+        assert abs(saved_at - taken) < timedelta(seconds=1)
+
+        # A time in the future is taken as now; a bad ID is refused.
+        future = {**body, "client_attempt_id": "phone:attempt-2"}
+        future["submitted_at"] = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+        at = datetime.fromisoformat((await client.post(url, json=future)).json()["created_at"])
+        assert at <= datetime.now(UTC)
+        bad = await client.post(url, json={**body, "client_attempt_id": "no spaces"})
+        assert bad.status_code == 422
 
     async def test_short_answer_needs_ai(self, client: AsyncClient, class_id: uuid.UUID) -> None:
         resp = await client.post(
@@ -672,3 +730,126 @@ async def test_undo_restores_the_schedule_before_the_last_review(
     assert card["id"] in {c["id"] for c in (await client.get(f"{base}/due")).json()}
     again = await client.post(f"{base}/cards/{card['id']}/review/undo")
     assert again.status_code == 409
+
+
+class TestReviewLog:
+    """Offline-safe reviews (Phase 10.6): replays apply once, at the time given."""
+
+    async def _card(self, client: AsyncClient, class_id: uuid.UUID) -> tuple[str, dict]:
+        deck = await _generate_deck(client, class_id)
+        base = f"/api/classes/{class_id}/decks/{deck['id']}"
+        [card] = (await client.get(f"{base}/due", params={"limit": 1})).json()
+        return f"{base}/cards/{card['id']}", card
+
+    async def _reviews(
+        self, session_factory: async_sessionmaker[AsyncSession], card_id: str
+    ) -> list[CardReview]:
+        async with session_factory() as session:
+            rows = await session.scalars(
+                select(CardReview)
+                .where(CardReview.card_id == uuid.UUID(card_id))
+                .order_by(CardReview.received_at)
+            )
+            return list(rows)
+
+    async def test_a_replayed_review_applies_once(
+        self,
+        client: AsyncClient,
+        class_id: uuid.UUID,
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        url, card = await self._card(client, class_id)
+        body = {"rating": "easy", "client_review_id": "phone-1:42"}
+
+        first = (await client.post(f"{url}/review", json=body)).json()
+        second = await client.post(f"{url}/review", json=body)
+
+        assert second.status_code == 200
+        assert second.json()["due_at"] == first["due_at"]
+        assert second.json()["repetitions"] == first["repetitions"] == 1
+        [review] = await self._reviews(session_factory, card["id"])
+        assert (review.rating, review.client_review_id) == ("easy", "phone-1:42")
+
+    async def test_the_review_time_schedules_the_card(
+        self, client: AsyncClient, class_id: uuid.UUID
+    ) -> None:
+        url, _ = await self._card(client, class_id)
+        reviewed_at = datetime.now(UTC) - timedelta(days=2)
+
+        reviewed = (
+            await client.post(
+                f"{url}/review", json={"rating": "easy", "reviewed_at": reviewed_at.isoformat()}
+            )
+        ).json()
+
+        # Easy graduates a new card to 4 days, counted from when it was rated.
+        due = datetime.fromisoformat(reviewed["due_at"])
+        assert abs(due - (reviewed_at + timedelta(days=4))) < timedelta(seconds=1)
+        assert datetime.fromisoformat(reviewed["last_reviewed_at"]) < datetime.now(UTC)
+
+    async def test_review_times_are_clamped(
+        self,
+        client: AsyncClient,
+        class_id: uuid.UUID,
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        url, card = await self._card(client, class_id)
+        now = datetime.now(UTC)
+        for offset, rid in [(timedelta(days=3), "future"), (-timedelta(days=90), "ancient")]:
+            body = {"rating": "good", "reviewed_at": (now + offset).isoformat()}
+            await client.post(f"{url}/review", json={**body, "client_review_id": rid})
+
+        future, ancient = await self._reviews(session_factory, card["id"])
+        assert future.reviewed_at <= datetime.now(UTC)
+        assert abs(ancient.reviewed_at - (now - timedelta(days=30))) < timedelta(minutes=1)
+
+    async def test_an_out_of_order_review_still_applies(
+        self, client: AsyncClient, class_id: uuid.UUID
+    ) -> None:
+        url, _ = await self._card(client, class_id)
+        await client.post(f"{url}/review", json={"rating": "easy"})
+        earlier = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+
+        late = await client.post(f"{url}/review", json={"rating": "again", "reviewed_at": earlier})
+
+        assert late.status_code == 200
+        assert late.json()["lapses"] == 1
+
+    async def test_undo_walks_back_through_the_log(
+        self,
+        client: AsyncClient,
+        class_id: uuid.UUID,
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        url, card = await self._card(client, class_id)
+        await client.post(f"{url}/review", json={"rating": "good"})
+        await client.post(f"{url}/review", json={"rating": "good"})
+
+        once = (await client.post(f"{url}/review/undo")).json()
+        assert once["learning_step"] == 1
+        twice = (await client.post(f"{url}/review/undo")).json()
+        assert (twice["learning_step"], twice["last_reviewed_at"]) == (0, None)
+        assert await self._reviews(session_factory, card["id"]) == []
+        assert (await client.post(f"{url}/review/undo")).status_code == 409
+
+    async def test_deleting_a_card_deletes_its_reviews(
+        self,
+        client: AsyncClient,
+        class_id: uuid.UUID,
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        url, card = await self._card(client, class_id)
+        await client.post(f"{url}/review", json={"rating": "good"})
+
+        assert (await client.delete(url)).status_code == 204
+
+        assert await self._reviews(session_factory, card["id"]) == []
+
+    async def test_bad_client_review_ids_are_rejected(
+        self, client: AsyncClient, class_id: uuid.UUID
+    ) -> None:
+        url, _ = await self._card(client, class_id)
+        resp = await client.post(
+            f"{url}/review", json={"rating": "good", "client_review_id": "has spaces"}
+        )
+        assert resp.status_code == 422

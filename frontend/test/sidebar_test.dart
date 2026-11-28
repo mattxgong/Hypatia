@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -186,9 +186,8 @@ void main() {
           classListProvider.overrideWith(() => _MockClassListNotifier()),
           currentClassIdProvider.overrideWith((ref) => 'class-1'),
           wikiTreeProvider('class-1').overrideWith((ref) async => _mockPages),
-          fileListProvider(
-            'class-1',
-          ).overrideWith((ref) async => [..._mockFiles, summarizing]),
+          fileListProvider('class-1')
+              .overrideWith((ref) async => [..._mockFiles, summarizing]),
         ],
         child: const MaterialApp(
           home: Scaffold(body: SizedBox(width: 250, child: Sidebar())),

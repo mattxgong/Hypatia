@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../services/api_client.dart';
 
@@ -65,7 +65,6 @@ class ErrorCard extends StatelessWidget {
               icon: const Icon(Icons.refresh, size: 16),
               onPressed: onRetry,
               tooltip: 'Retry',
-              visualDensity: VisualDensity.compact,
             ),
           ],
         ],

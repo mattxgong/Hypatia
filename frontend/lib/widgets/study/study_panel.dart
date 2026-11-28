@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/study.dart';
 import '../../providers/class_provider.dart';
 import '../../providers/study_provider.dart';
+import '../../providers/study_sync_provider.dart';
 import '../common/error_card.dart';
 import 'generate_study_dialog.dart';
 import 'study_actions.dart';
@@ -137,7 +138,6 @@ class _JobTile extends ConsumerWidget {
     final progress = job.progress;
     return ListTile(
       dense: true,
-      visualDensity: VisualDensity.compact,
       leading: error != null
           ? Icon(Icons.error_outline, size: 18, color: theme.colorScheme.error)
           : const SizedBox(
@@ -167,7 +167,6 @@ class _JobTile extends ConsumerWidget {
           size: 16,
         ),
         tooltip: error == null ? 'Cancel' : 'Dismiss',
-        visualDensity: VisualDensity.compact,
         onPressed: () => error == null
             ? notifier.cancel(job.taskId)
             : notifier.dismiss(job.taskId),
@@ -255,7 +254,6 @@ class _DeckTile extends ConsumerWidget {
     final theme = Theme.of(context);
     return ListTile(
       dense: true,
-      visualDensity: VisualDensity.compact,
       selected: selected,
       selectedTileColor: theme.colorScheme.primaryContainer.withValues(
         alpha: 0.3,
@@ -266,7 +264,7 @@ class _DeckTile extends ConsumerWidget {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
-        '${deck.dueCount} due · ${deck.cardCount} cards',
+        '${ref.watch(studySyncProvider).dueNow(deck)} due · ${deck.cardCount} cards',
         style: theme.textTheme.labelSmall,
       ),
       onTap: () => ref.read(studySelectionProvider.notifier).state =
@@ -315,7 +313,6 @@ class _QuizTile extends ConsumerWidget {
         : 'last ${formatScore(last)}/${formatScore(lastMax)}';
     return ListTile(
       dense: true,
-      visualDensity: VisualDensity.compact,
       selected: selected,
       selectedTileColor: theme.colorScheme.primaryContainer.withValues(
         alpha: 0.3,
@@ -338,7 +335,6 @@ class _QuizTile extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.delete_outline, size: 16),
             tooltip: 'Delete quiz',
-            visualDensity: VisualDensity.compact,
             onPressed: () => deleteQuiz(context, ref, quiz),
           ),
         ],

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
@@ -30,7 +30,8 @@ void main() {
       ),
     );
 
-    expect(find.byType(Math), findsNWidgets(2));
+    // The inline formula is split after `\mid`, where a line may break.
+    expect(find.byType(Math), findsNWidgets(3));
     expect(find.textContaining('is normalized.'), findsOneWidget);
     expect(find.textContaining(r'\mid'), findsNothing);
   });
@@ -45,13 +46,13 @@ void main() {
     );
 
     final maths = tester.widgetList<Math>(find.byType(Math)).toList();
-    expect(maths, hasLength(2));
+    // The inline formula is split after its `=`, where a line may break.
+    expect(maths, hasLength(3));
     expect(maths.map((m) => m.parseError), everyElement(isNull));
 
     // The `\\` row break reaches TeX intact rather than as a markdown escape.
-    final nodes = md.Document(
-      extensionSet: mathExtensionSet,
-    ).parseLines([r'\[ \begin{cases} a & b \\ c & d \end{cases} \]']);
+    final nodes = md.Document(extensionSet: mathExtensionSet)
+        .parseLines([r'\[ \begin{cases} a & b \\ c & d \end{cases} \]']);
     expect(nodes.single.textContent, contains(r'b \\ c'));
   });
 
@@ -91,6 +92,30 @@ void main() {
 
     expect(tester.widget<Math>(find.byType(Math)).mathStyle, MathStyle.display);
     expect(find.textContaining('follows.'), findsOneWidget);
+  });
+
+  testWidgets('long inline math wraps and shrinks to fit a phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _render(
+        r'Networks such as \(f = W_5 \sigma(W_4 \tanh(W_3 \max(0, W_2 '
+        r'\max(0, W_1 x)))) + b_5 + c\) involve many matrix operations.',
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final page = tester.getRect(find.byType(Markdown));
+    final parts = tester.widgetList<Math>(find.byType(Math)).toList();
+    // Broken after `=` and the top-level `+`s.
+    expect(parts.length, greaterThan(1));
+    for (final part in parts) {
+      final rect = tester.getRect(find.byWidget(part));
+      expect(rect.right, lessThanOrEqualTo(page.right + 0.5));
+    }
   });
 
   testWidgets('leaves prices as text', (tester) async {

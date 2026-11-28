@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -81,9 +81,8 @@ void main() {
         overrides: [
           apiClientProvider.overrideWithValue(api),
           currentClassIdProvider.overrideWith((ref) => _classId),
-          wikiTreeProvider(
-            _classId,
-          ).overrideWith((ref) async => const <WikiPageSummary>[]),
+          wikiTreeProvider(_classId)
+              .overrideWith((ref) async => const <WikiPageSummary>[]),
           taskListProvider.overrideWith(() => _NoTasks(tasks)),
         ],
         child: MaterialApp(

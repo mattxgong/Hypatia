@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/api_client.dart';
+import '../services/mobile_uploads.dart';
 import 'class_provider.dart';
 import 'file_provider.dart';
 
@@ -48,15 +49,19 @@ class UploadState {
 class UploadProgressNotifier extends Notifier<UploadState> {
   CancelToken? _cancelToken;
   List<String>? _lastPaths;
+  String? _lastClassId;
 
   @override
   UploadState build() => const UploadState();
 
-  Future<void> uploadFiles(List<String> paths) async {
-    final classId = ref.read(currentClassIdProvider);
+  /// Uploads to [classId], or to the open Class (files shared from another
+  /// app may go elsewhere).
+  Future<void> uploadFiles(List<String> paths, {String? classId}) async {
+    classId ??= ref.read(currentClassIdProvider);
     if (classId == null || paths.isEmpty) return;
 
     _lastPaths = paths;
+    _lastClassId = classId;
     _cancelToken = CancelToken();
     final fileNames = paths.map((p) => p.split(RegExp(r'[/\\]')).last).toList();
 
@@ -67,7 +72,14 @@ class UploadProgressNotifier extends Notifier<UploadState> {
     );
 
     final apiClient = ref.read(apiClientProvider);
+    final keepAlive = ref.read(uploadKeepAliveProvider);
+    String describe(int done) => paths.length == 1
+        ? fileNames.first
+        : '${fileNames[done.clamp(0, fileNames.length - 1)]} '
+              '(${(done + 1).clamp(1, paths.length)} of ${paths.length})';
+    var shownPercent = -1;
     try {
+      await keepAlive.start(describe(0));
       // One request carries every file, so which file is being sent is
       // worked out from the bytes sent so far.
       final sizes = [for (final p in paths) File(p).lengthSync()];
@@ -88,6 +100,12 @@ class UploadProgressNotifier extends Notifier<UploadState> {
             filesDone: done,
             currentFileName: fileNames[done.clamp(0, fileNames.length - 1)],
           );
+          // The notification only needs whole percents.
+          final percent = sent * 100 ~/ total;
+          if (percent != shownPercent) {
+            shownPercent = percent;
+            keepAlive.update(describe(done), sent / total);
+          }
         },
         cancelToken: _cancelToken,
       );
@@ -116,6 +134,8 @@ class UploadProgressNotifier extends Notifier<UploadState> {
       // E.g. a file that can't be read. Anything else left the upload stuck
       // in "uploading" with Add Files disabled for good.
       state = state.copyWith(status: UploadStatus.error, errorMessage: '$e');
+    } finally {
+      await keepAlive.stop();
     }
   }
 
@@ -128,7 +148,7 @@ class UploadProgressNotifier extends Notifier<UploadState> {
   void retry() {
     final paths = _lastPaths;
     if (paths != null && paths.isNotEmpty) {
-      uploadFiles(paths);
+      uploadFiles(paths, classId: _lastClassId);
     }
   }
 
